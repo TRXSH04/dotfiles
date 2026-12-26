@@ -2,6 +2,10 @@
 
 My Windows desktop setup with an interactive one-command installer.
 
+![Desktop setup — GlazeWM, YASB, and Spicetify Hazy](screenshots/desktop.jpg)
+
+![Flow Launcher — custom tb theme and YASB bar](screenshots/flow-launcher.jpg)
+
 ## Install
 
 Run in PowerShell *(as **Administrator** if restoring Windhawk)*:
