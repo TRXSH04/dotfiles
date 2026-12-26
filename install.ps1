@@ -64,6 +64,16 @@ function Read-Utf8Text {
     return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
 }
 
+function ConvertFrom-JsonArray {
+    param([Parameter(Mandatory = $true)][string]$JsonText)
+    $parsed = $JsonText | ConvertFrom-Json
+    if ($null -eq $parsed) { return @() }
+    if ($parsed -is [System.Array]) {
+        return $parsed
+    }
+    return ,@($parsed)
+}
+
 function Ensure-Dir {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) {
@@ -289,13 +299,18 @@ function Find-BtopConfigDir {
     if (Test-Path -LiteralPath $scoopCurrent) {
         return $scoopCurrent
     }
-    $wingetPkgs = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
-    if (Test-Path -LiteralPath $wingetPkgs) {
-        $exe = Get-ChildItem -LiteralPath $wingetPkgs -Directory -Filter 'aristocratos.btop4win*' -ErrorAction SilentlyContinue |
-            ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Include 'btop4win.exe', 'btop.exe' -ErrorAction SilentlyContinue } |
-            Select-Object -First 1
-        if ($null -ne $exe) {
-            return $exe.DirectoryName
+    $wingetRoots = @(
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'),
+        (Join-Path $env:ProgramFiles 'WinGet\Packages')
+    )
+    foreach ($wingetPkgs in $wingetRoots) {
+        if (-not [string]::IsNullOrWhiteSpace($wingetPkgs) -and (Test-Path -LiteralPath $wingetPkgs)) {
+            $exe = Get-ChildItem -LiteralPath $wingetPkgs -Directory -Filter 'aristocratos.btop4win*' -ErrorAction SilentlyContinue |
+                ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Include 'btop4win.exe', 'btop.exe' -ErrorAction SilentlyContinue } |
+                Select-Object -First 1
+            if ($null -ne $exe) {
+                return $exe.DirectoryName
+            }
         }
     }
     foreach ($cmdName in @('btop4win.exe', 'btop.exe')) {
@@ -463,6 +478,9 @@ function Show-PacmanSweep {
     if (Test-CanAnimate) {
         for ($i = 0; $i -le $Steps; $i++) {
             $pct = [int][Math]::Round($FromPercent + (($ToPercent - $FromPercent) * ($i / [double]$Steps)))
+            if ($FinishLine -and $pct -ge 100) {
+                $pct = 99
+            }
             Show-PacmanBar -Label $Label -Percent $pct -Frame $i
             if ($i -lt $Steps) {
                 Start-Sleep -Milliseconds $DelayMs
@@ -470,6 +488,8 @@ function Show-PacmanSweep {
         }
         if ($FinishLine) {
             Show-PacmanBar -Label $Label -Percent $ToPercent -Done
+        } else {
+            Write-Host ""
         }
     } elseif ($FinishLine) {
         Write-Host "  $Label ... done" -ForegroundColor Green
@@ -660,7 +680,9 @@ function Refresh-SessionPath {
         (Join-Path $UserProfile '.cargo\bin'),
         (Join-Path $env:LOCALAPPDATA 'Python\bin'),
         (Join-Path $env:LOCALAPPDATA 'Programs\oh-my-posh\bin'),
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps')
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'),
+        (Join-Path $env:ProgramFiles 'WinGet\Links')
     )
     foreach ($src in $rawSources) {
         if ([string]::IsNullOrWhiteSpace($src)) { continue }
@@ -695,6 +717,18 @@ function Install-WingetPackage {
     if ($LASTEXITCODE -eq 0) {
         Refresh-SessionPath
         [void]$Summary.Add("[OK] Installed $Label ($Id).")
+    } elseif ($LASTEXITCODE -eq -1978335107) {
+        Write-Host "  [RETRY] Retrying $Label with --scope machine..." -ForegroundColor Yellow
+        winget install --id $Id -e --scope machine --accept-source-agreements --accept-package-agreements
+        if ($LASTEXITCODE -eq 0) {
+            Refresh-SessionPath
+            [void]$Summary.Add("[OK] Installed $Label ($Id) [machine scope].")
+        } elseif ($LASTEXITCODE -eq -1978335107) {
+            [void]$Summary.Add("[INFO] $Label is user-scoped; run 'winget install --id $Id -e' in a non-admin terminal.")
+        } else {
+            Write-Warning "Failed to install $Label ($Id) (exit code $LASTEXITCODE)."
+            [void]$Summary.Add("[WARN] Failed to install $Label ($Id) (exit code $LASTEXITCODE).")
+        }
     } else {
         Write-Warning "Failed to install $Label ($Id) (exit code $LASTEXITCODE)."
         [void]$Summary.Add("[WARN] Failed to install $Label ($Id) (exit code $LASTEXITCODE).")
@@ -749,9 +783,7 @@ function Install-FlowLauncherPlugins {
         [System.Collections.ArrayList]$Summary
     )
     if (-not (Test-Path -LiteralPath $PluginsManifestPath)) { return @() }
-    $plugins = (Read-Utf8Text -Path $PluginsManifestPath) | ConvertFrom-Json
-    if ($null -eq $plugins) { return @() }
-    $pluginList = @($plugins)
+    $pluginList = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $PluginsManifestPath))
     if ($pluginList.Count -eq 0) { return @() }
 
     $dstPluginsRoot = Join-Path $FlowDstDir 'Plugins'
@@ -780,7 +812,8 @@ function Install-FlowLauncherPlugins {
     $remoteManifest = $null
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $remoteManifest = @(Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/Flow-Launcher/Flow.Launcher.PluginsManifest/main/plugins.json' -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing)
+        $manifestResp = Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/Flow-Launcher/Flow.Launcher.PluginsManifest/main/plugins.json' -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+        $remoteManifest = @(ConvertFrom-JsonArray -JsonText $manifestResp.Content)
     } catch {
         Write-Warning "Could not fetch Flow Launcher plugin manifest: $($_.Exception.Message)"
         return $missing
@@ -1887,10 +1920,7 @@ try {
                 if ($doInstallApps) {
                     $remainingPlugins = @(Install-FlowLauncherPlugins -PluginsManifestPath $pluginsManifestPath -FlowDstDir $flowDstDir -Summary $summary)
                 } else {
-                    $parsedPlugins = (Read-Utf8Text -Path $pluginsManifestPath) | ConvertFrom-Json
-                    if ($null -ne $parsedPlugins) {
-                        $remainingPlugins = @($parsedPlugins)
-                    }
+                    $remainingPlugins = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $pluginsManifestPath))
                 }
                 if ($remainingPlugins.Count -gt 0) {
                     Write-Host "  [INFO] Third-party Flow Launcher plugins to install via 'pm install <Name>':" -ForegroundColor Yellow
@@ -1920,7 +1950,7 @@ try {
         Show-PacmanSweep -Label 'Deploying Windhawk' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         $modsJsonPath = Join-Path $RepoRoot 'windhawk\mods.json'
         if (Test-Path -LiteralPath $modsJsonPath) {
-            $mods = @((Read-Utf8Text -Path $modsJsonPath) | ConvertFrom-Json)
+            $mods = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $modsJsonPath))
             if ($isAdmin) {
                 $hklm = [Microsoft.Win32.Registry]::LocalMachine
                 $baseKey = $hklm.CreateSubKey('SOFTWARE\Windhawk\Engine\Mods')
@@ -1932,7 +1962,7 @@ try {
                             if ($null -ne $mod.settings -and @($mod.settings).Count -gt 0) {
                                 $settingsKey = $modKey.CreateSubKey('Settings')
                                 try {
-                                    foreach ($entry in @($mod.settings)) {
+                                    foreach ($entry in $mod.settings) {
                                         $kindName = [string]$entry.kind
                                         switch ($kindName) {
                                             'DWord' {
