@@ -3,7 +3,8 @@
     Exports local Windows desktop configs into this dotfiles repository.
 .DESCRIPTION
     Copies and sanitizes GlazeWM, YASB, Flow Launcher, Everything, Windhawk, Spicetify,
-    and Wallpapers from the current user profile into the repository directory.
+    Wallpapers, PowerShell + Oh My Posh, Windows Terminal, and Zen Browser
+    (customizations only) from the current user profile into the repository directory.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 #>
 
@@ -80,6 +81,87 @@ function Replace-AppDataPaths {
     $result = [regex]::Replace($result, $exactPattern, '{{APPDATA}}')
 
     return $result
+}
+
+function Replace-UserPathsJson {
+    param([Parameter(Mandatory = $true)][string]$Content)
+
+    $userProfileJson = $UserProfile.Replace('\', '\\')
+    $genericPattern = '(?i)[A-Za-z]:\\\\Users\\\\[^\\\\"\r\n]+'
+    $result = [regex]::Replace($Content, $genericPattern, '{{USERPROFILE_JSON}}')
+
+    $exactPattern = '(?i)' + [regex]::Escape($userProfileJson)
+    $result = [regex]::Replace($result, $exactPattern, '{{USERPROFILE_JSON}}')
+
+    return $result
+}
+
+function Find-ZenProfileDir {
+    $zenRoot = Join-Path $AppData 'zen'
+    $profilesIni = Join-Path $zenRoot 'profiles.ini'
+    if (Test-Path -LiteralPath $profilesIni) {
+        $iniLines = [System.IO.File]::ReadAllLines($profilesIni, [System.Text.Encoding]::UTF8)
+        $section = ''
+        $installDefault = $null
+        $profilePath = $null
+        $profileIsRel = $true
+        $profileIsDefault = $false
+        $defaultProfilePath = $null
+
+        foreach ($rawLine in $iniLines) {
+            $line = $rawLine.Trim()
+            if ($line -match '^\[(.+)\]$') {
+                if ($profileIsDefault -and -not [string]::IsNullOrWhiteSpace($profilePath)) {
+                    $defaultProfilePath = if ($profileIsRel) {
+                        Join-Path $zenRoot ($profilePath -replace '/', '\')
+                    } else {
+                        $profilePath
+                    }
+                }
+                $section = $Matches[1]
+                $profilePath = $null
+                $profileIsRel = $true
+                $profileIsDefault = $false
+                continue
+            }
+            if ($section -like 'Install*' -and $line -match '^Default=(.+)$') {
+                if ($null -eq $installDefault) {
+                    $installDefault = Join-Path $zenRoot ($Matches[1].Trim() -replace '/', '\')
+                }
+            } elseif ($section -like 'Profile*') {
+                if ($line -match '^Path=(.+)$') {
+                    $profilePath = $Matches[1].Trim()
+                } elseif ($line -match '^IsRelative=(\d+)$') {
+                    $profileIsRel = ($Matches[1] -eq '1')
+                } elseif ($line -match '^Default=1$') {
+                    $profileIsDefault = $true
+                }
+            }
+        }
+        if ($profileIsDefault -and -not [string]::IsNullOrWhiteSpace($profilePath) -and $null -eq $defaultProfilePath) {
+            $defaultProfilePath = if ($profileIsRel) {
+                Join-Path $zenRoot ($profilePath -replace '/', '\')
+            } else {
+                $profilePath
+            }
+        }
+
+        if ($null -ne $installDefault -and (Test-Path -LiteralPath $installDefault)) {
+            return $installDefault
+        }
+        if ($null -ne $defaultProfilePath -and (Test-Path -LiteralPath $defaultProfilePath)) {
+            return $defaultProfilePath
+        }
+    }
+
+    $profilesDir = Join-Path $zenRoot 'Profiles'
+    if (Test-Path -LiteralPath $profilesDir) {
+        $fallback = Get-ChildItem -LiteralPath $profilesDir -Directory -Filter '*.Default*' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $fallback) {
+            return $fallback.FullName
+        }
+    }
+    return $null
 }
 
 Write-Host "Exporting configs from $UserProfile to $RepoRoot ..." -ForegroundColor Cyan
@@ -438,6 +520,132 @@ if (Test-Path -LiteralPath $wpSrc) {
     Write-Host "  [OK] Wallpapers ($($wpFiles.Count) files) -> wallpapers\" -ForegroundColor Green
 } else {
     Write-Warning "Wallpapers directory not found at $wpSrc"
+}
+
+# ==============================================================================
+# 8. PowerShell + Oh My Posh
+# ==============================================================================
+$psDstDir = Join-Path $RepoRoot 'powershell'
+$psProfileSrc = Join-Path $UserProfile 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1'
+$ompThemeSrc = Join-Path $UserProfile 'tokyonight_storm.omp.json'
+$exportedPsCount = 0
+
+if (Test-Path -LiteralPath $psProfileSrc) {
+    Ensure-Dir -Path $psDstDir
+    Write-Utf8NoBom -Path (Join-Path $psDstDir 'Microsoft.PowerShell_profile.ps1') -Content (Read-Utf8Text -Path $psProfileSrc)
+    $exportedPsCount++
+}
+if (Test-Path -LiteralPath $ompThemeSrc) {
+    Ensure-Dir -Path $psDstDir
+    Write-Utf8NoBom -Path (Join-Path $psDstDir 'tokyonight_storm.omp.json') -Content (Read-Utf8Text -Path $ompThemeSrc)
+    $exportedPsCount++
+}
+if ($exportedPsCount -gt 0) {
+    Write-Host "  [OK] PowerShell + Oh My Posh -> powershell\" -ForegroundColor Green
+} else {
+    Write-Warning "PowerShell profile / Oh My Posh theme not found."
+}
+
+# ==============================================================================
+# 9. Windows Terminal
+# ==============================================================================
+$wtSrc = Join-Path $LocalAppData 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
+$wtDst = Join-Path $RepoRoot 'windows-terminal\settings.json'
+if (Test-Path -LiteralPath $wtSrc) {
+    $wtContent = Read-Utf8Text -Path $wtSrc
+    $wtContent = Replace-UserPathsJson -Content $wtContent
+    Write-Utf8NoBom -Path $wtDst -Content $wtContent
+    Write-Host "  [OK] Windows Terminal -> windows-terminal\settings.json" -ForegroundColor Green
+} else {
+    Write-Warning "Windows Terminal settings not found at $wtSrc"
+}
+
+# ==============================================================================
+# 10. Zen Browser (customizations only - no pins, tabs, or personal data)
+# ==============================================================================
+$zenProfile = Find-ZenProfileDir
+$zenDst = Join-Path $RepoRoot 'zen'
+if ($null -ne $zenProfile -and (Test-Path -LiteralPath $zenProfile)) {
+    if (Test-Path -LiteralPath $zenDst) {
+        Remove-Item -LiteralPath $zenDst -Recurse -Force
+    }
+    Ensure-Dir -Path $zenDst
+
+    $userJsSrc = Join-Path $zenProfile 'user.js'
+    if (Test-Path -LiteralPath $userJsSrc) {
+        $userJsContent = Read-Utf8Text -Path $userJsSrc
+        $userJsContent = [regex]::Replace($userJsContent, '(?i)\(old [^\)]*user path\)', '(old user path)')
+        Write-Utf8NoBom -Path (Join-Path $zenDst 'user.js') -Content $userJsContent
+    }
+
+    $activeModIds = @()
+    $themesJsonSrc = Join-Path $zenProfile 'zen-themes.json'
+    if (Test-Path -LiteralPath $themesJsonSrc) {
+        $themesObj = (Read-Utf8Text -Path $themesJsonSrc) | ConvertFrom-Json
+        if ($null -ne $themesObj) {
+            $activeModIds = @($themesObj.PSObject.Properties | ForEach-Object { $_.Name })
+            $prettyThemes = $themesObj | ConvertTo-Json -Depth 20
+            Write-Utf8NoBom -Path (Join-Path $zenDst 'zen-themes.json') -Content $prettyThemes
+        }
+    }
+
+    $keysSrc = Join-Path $zenProfile 'customKeys.json'
+    if (Test-Path -LiteralPath $keysSrc) {
+        $keysObj = (Read-Utf8Text -Path $keysSrc) | ConvertFrom-Json
+        $prettyKeys = $keysObj | ConvertTo-Json -Depth 20
+        Write-Utf8NoBom -Path (Join-Path $zenDst 'customKeys.json') -Content $prettyKeys
+    }
+
+    $chromeSrc = Join-Path $zenProfile 'chrome'
+    $chromeDst = Join-Path $zenDst 'chrome'
+    if (Test-Path -LiteralPath $chromeSrc) {
+        Ensure-Dir -Path $chromeDst
+
+        $themesCssSrc = Join-Path $chromeSrc 'zen-themes.css'
+        if (Test-Path -LiteralPath $themesCssSrc) {
+            $cssContent = Read-Utf8Text -Path $themesCssSrc
+            $cssContent = [regex]::Replace($cssContent, '(?m)^\* FILE GENERATED AT:[^\r\n]*', '* FILE GENERATED AT: (sanitized)')
+            Write-Utf8NoBom -Path (Join-Path $chromeDst 'zen-themes.css') -Content $cssContent
+        }
+
+        foreach ($extraCss in @('userChrome.css', 'userContent.css')) {
+            $extraSrc = Join-Path $chromeSrc $extraCss
+            if (Test-Path -LiteralPath $extraSrc) {
+                Write-Utf8NoBom -Path (Join-Path $chromeDst $extraCss) -Content (Read-Utf8Text -Path $extraSrc)
+            }
+        }
+
+        $modsSrcRoot = Join-Path $chromeSrc 'zen-themes'
+        if ((Test-Path -LiteralPath $modsSrcRoot) -and $activeModIds.Count -gt 0) {
+            $modsDstRoot = Join-Path $chromeDst 'zen-themes'
+            Ensure-Dir -Path $modsDstRoot
+            foreach ($modId in $activeModIds) {
+                $modSrcDir = Join-Path $modsSrcRoot $modId
+                if (Test-Path -LiteralPath $modSrcDir) {
+                    $modDstDir = Join-Path $modsDstRoot $modId
+                    Ensure-Dir -Path $modDstDir
+                    Copy-Item -Path (Join-Path $modSrcDir '*') -Destination $modDstDir -Recurse -Force
+                }
+            }
+        }
+    }
+
+    $prefsSrc = Join-Path $zenProfile 'prefs.js'
+    if (Test-Path -LiteralPath $prefsSrc) {
+        $allowPattern = '^user_pref\("(mod\.|uc\.|theme\.|toolkit\.legacyUserProfileCustomizations\.stylesheets|sidebar\.visibility|zen\.view\.|zen\.urlbar\.|zen\.tabs\.|zen\.tab-unloader\.|zen\.themes\.|zen\.glance\.|zen\.keyboard\.|zen\.swipe\.|zen\.workspaces\.continue-where-left-off|zen\.workspaces\.show-workspace-indicator|zen\.library\.hidden-tabs|zen\.library\.media\.enabled)'
+        $safePrefs = @(Get-Content -LiteralPath $prefsSrc -Encoding UTF8 |
+            Where-Object { $_ -match $allowPattern } |
+            Sort-Object)
+        $prefsHeader = @(
+            '// Auto-exported Zen UI & Mod preferences (no pins, workspaces, or personal data)'
+            ''
+        )
+        Write-Utf8NoBom -Path (Join-Path $zenDst 'zen-prefs.js') -Content (($prefsHeader + $safePrefs) -join "`r`n")
+    }
+
+    Write-Host "  [OK] Zen Browser (customizations only, $($activeModIds.Count) mods) -> zen\" -ForegroundColor Green
+} else {
+    Write-Warning "Zen Browser profile not found."
 }
 
 Write-Host "Export complete." -ForegroundColor Cyan

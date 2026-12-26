@@ -6,15 +6,18 @@
       irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 
     Installs selected apps/fonts (optional), backs up existing configs, and deploys
-    GlazeWM, YASB, Everything (wired directly as Flow Launcher's Explorer search
-    engine), Flow Launcher, Windhawk mod settings, Spicetify, and Wallpapers
+    GlazeWM (with GlazeTiler), YASB (with Python/PyQt6), Everything (wired to
+    Flow Launcher's Path & Content search), Flow Launcher, PowerShell 7 + Oh My Posh,
+    Windows Terminal, Windhawk mod settings, Spicetify, Wallpapers, optional
+    Zen Browser (customizations only - no pins, tabs, or personal data), and
+    optional Google Antigravity (app install only)
     with automatic path templating for the current Windows user.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 .PARAMETER All
-    Non-interactive mode: select all 7 components (and install apps unless -SkipApps is set).
+    Non-interactive mode: select all 11 components (and install apps unless -SkipApps is set).
 .PARAMETER Only
     Non-interactive mode: install only the specified components
-    (glazewm, yasb, flow-launcher, everything, windhawk, spicetify, wallpapers).
+    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, windhawk, spicetify, wallpapers, zen, antigravity).
 .PARAMETER InstallApps
     Enable installing missing apps and fonts.
 .PARAMETER SkipApps
@@ -41,7 +44,7 @@ $UserProfileSlash = $UserProfile -replace '\\', '/'
 $AppData = $env:APPDATA.TrimEnd('\')
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $BackupRoot = Join-Path $UserProfile ".dotfiles-backup\$Timestamp"
-$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'windhawk', 'spicetify', 'wallpapers')
+$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity')
 
 function Write-Utf8NoBom {
     param(
@@ -86,6 +89,46 @@ function Backup-Path {
     }
 }
 
+function Find-PythonExe {
+    $candidates = New-Object System.Collections.Generic.List[string]
+    $cmd = Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        [void]$candidates.Add($cmd.Source)
+    }
+    $localPy = Join-Path $env:LOCALAPPDATA 'Python\bin\python.exe'
+    if (Test-Path -LiteralPath $localPy) {
+        [void]$candidates.Add($localPy)
+    }
+    $progPyDir = Join-Path $env:LOCALAPPDATA 'Programs\Python'
+    if (Test-Path -LiteralPath $progPyDir) {
+        $progPy = @(Get-ChildItem -LiteralPath $progPyDir -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending)
+        foreach ($d in $progPy) {
+            $exe = Join-Path $d.FullName 'python.exe'
+            if (Test-Path -LiteralPath $exe) {
+                [void]$candidates.Add($exe)
+            }
+        }
+    }
+
+    foreach ($p in $candidates) {
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $p --version 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                return $p
+            }
+        } catch {
+            continue
+        } finally {
+            $ErrorActionPreference = $prev
+        }
+    }
+    return $null
+}
+
 function Detect-PythonwPath {
     $cmd = Get-Command pythonw.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
@@ -95,7 +138,145 @@ function Detect-PythonwPath {
     if (Test-Path -LiteralPath $localPy) {
         return ($localPy -replace '\\', '/')
     }
+    $pyExe = Find-PythonExe
+    if ($null -ne $pyExe) {
+        $sibPyw = Join-Path (Split-Path -Path $pyExe -Parent) 'pythonw.exe'
+        if (Test-Path -LiteralPath $sibPyw) {
+            return ($sibPyw -replace '\\', '/')
+        }
+    }
     return "$UserProfileSlash/AppData/Local/Python/bin/pythonw.exe"
+}
+
+function Find-CargoExe {
+    $cmd = Get-Command cargo.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        return $cmd.Source
+    }
+    $fallback = Join-Path $UserProfile '.cargo\bin\cargo.exe'
+    if (Test-Path -LiteralPath $fallback) {
+        return $fallback
+    }
+    return $null
+}
+
+function Find-OhMyPoshExe {
+    $cmd = Get-Command oh-my-posh -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        return $cmd.Source
+    }
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\oh-my-posh\bin\oh-my-posh.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\oh-my-posh.exe')
+    )
+    foreach ($p in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($p) -and (Test-Path -LiteralPath $p)) {
+            return $p
+        }
+    }
+    return $null
+}
+
+function Find-PwshExe {
+    $cmd = Get-Command pwsh.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        return $cmd.Source
+    }
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pwsh.exe')
+    )
+    foreach ($p in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($p) -and (Test-Path -LiteralPath $p)) {
+            return $p
+        }
+    }
+    return $null
+}
+
+function Find-ZenExe {
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'Zen Browser\zen.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Zen Browser\zen.exe')
+    )
+    foreach ($p in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($p) -and (Test-Path -LiteralPath $p)) {
+            return $p
+        }
+    }
+    $cmd = Get-Command zen.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        return $cmd.Source
+    }
+    return $null
+}
+
+function Find-ZenProfileDir {
+    $zenRoot = Join-Path $AppData 'zen'
+    $profilesIni = Join-Path $zenRoot 'profiles.ini'
+    if (Test-Path -LiteralPath $profilesIni) {
+        $iniLines = [System.IO.File]::ReadAllLines($profilesIni, [System.Text.Encoding]::UTF8)
+        $section = ''
+        $installDefault = $null
+        $profilePath = $null
+        $profileIsRel = $true
+        $profileIsDefault = $false
+        $defaultProfilePath = $null
+
+        foreach ($rawLine in $iniLines) {
+            $line = $rawLine.Trim()
+            if ($line -match '^\[(.+)\]$') {
+                if ($profileIsDefault -and -not [string]::IsNullOrWhiteSpace($profilePath)) {
+                    $defaultProfilePath = if ($profileIsRel) {
+                        Join-Path $zenRoot ($profilePath -replace '/', '\')
+                    } else {
+                        $profilePath
+                    }
+                }
+                $section = $Matches[1]
+                $profilePath = $null
+                $profileIsRel = $true
+                $profileIsDefault = $false
+                continue
+            }
+            if ($section -like 'Install*' -and $line -match '^Default=(.+)$') {
+                if ($null -eq $installDefault) {
+                    $installDefault = Join-Path $zenRoot ($Matches[1].Trim() -replace '/', '\')
+                }
+            } elseif ($section -like 'Profile*') {
+                if ($line -match '^Path=(.+)$') {
+                    $profilePath = $Matches[1].Trim()
+                } elseif ($line -match '^IsRelative=(\d+)$') {
+                    $profileIsRel = ($Matches[1] -eq '1')
+                } elseif ($line -match '^Default=1$') {
+                    $profileIsDefault = $true
+                }
+            }
+        }
+        if ($profileIsDefault -and -not [string]::IsNullOrWhiteSpace($profilePath) -and $null -eq $defaultProfilePath) {
+            $defaultProfilePath = if ($profileIsRel) {
+                Join-Path $zenRoot ($profilePath -replace '/', '\')
+            } else {
+                $profilePath
+            }
+        }
+
+        if ($null -ne $installDefault -and (Test-Path -LiteralPath $installDefault)) {
+            return $installDefault
+        }
+        if ($null -ne $defaultProfilePath -and (Test-Path -LiteralPath $defaultProfilePath)) {
+            return $defaultProfilePath
+        }
+    }
+
+    $profilesDir = Join-Path $zenRoot 'Profiles'
+    if (Test-Path -LiteralPath $profilesDir) {
+        $fallback = Get-ChildItem -LiteralPath $profilesDir -Directory -Filter '*.Default*' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $fallback) {
+            return $fallback.FullName
+        }
+    }
+    return $null
 }
 
 function Find-SpicetifyExe {
@@ -130,6 +311,14 @@ function Find-EverythingExe {
 function Test-CanAnimate {
     try {
         return (-not [Console]::IsOutputRedirected)
+    } catch {
+        return $false
+    }
+}
+
+function Test-CanUseTui {
+    try {
+        return ((-not [Console]::IsOutputRedirected) -and (-not [Console]::IsInputRedirected))
     } catch {
         return $false
     }
@@ -254,16 +443,9 @@ function Format-ByteSize {
 }
 
 function Test-PyQt6Installed {
-    $pyCmd = Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $pyCmd) {
-        $pyFallback = Join-Path $env:LOCALAPPDATA 'Python\bin\python.exe'
-        if (Test-Path -LiteralPath $pyFallback) {
-            $pyExe = $pyFallback
-        } else {
-            return $false
-        }
-    } else {
-        $pyExe = $pyCmd.Source
+    $pyExe = Find-PythonExe
+    if ($null -eq $pyExe) {
+        return $false
     }
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -277,13 +459,122 @@ function Test-PyQt6Installed {
     }
 }
 
+function Install-PyQt6 {
+    param([System.Collections.ArrayList]$Summary)
+    if (Test-PyQt6Installed) {
+        Write-Host "  [SKIP] PyQt6 is already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] PyQt6 already installed.")
+        return
+    }
+    $pyExe = Find-PythonExe
+    if ($null -eq $pyExe) {
+        Install-WingetPackage -Id 'Python.Python.3.13' -Label 'Python 3.13 (for YASB Antigravity widget)' -Summary $Summary
+        $pyExe = Find-PythonExe
+    }
+    if ($null -ne $pyExe) {
+        Write-Host "  [INSTALL] Installing PyQt6 via pip..." -ForegroundColor Cyan
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $pyExe -m pip install --quiet PyQt6
+            if ($LASTEXITCODE -eq 0) {
+                [void]$Summary.Add("[OK] Installed PyQt6 via pip.")
+            } else {
+                [void]$Summary.Add("[WARN] 'pip install PyQt6' exited with code $LASTEXITCODE.")
+            }
+        } catch {
+            [void]$Summary.Add("[WARN] Failed to install PyQt6: $($_.Exception.Message)")
+        } finally {
+            $ErrorActionPreference = $prev
+        }
+    } else {
+        [void]$Summary.Add("[INFO] Restart terminal after Python setup and run: pip install PyQt6")
+    }
+}
+
+function Install-GlazeTiler {
+    param([System.Collections.ArrayList]$Summary)
+    $gtCmd = Get-Command glazetiler.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    $gtCargo = Join-Path $UserProfile '.cargo\bin\glazetiler.exe'
+    if (($null -ne $gtCmd) -or (Test-Path -LiteralPath $gtCargo)) {
+        Write-Host "  [SKIP] GlazeTiler is already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] GlazeTiler already installed.")
+        return
+    }
+    $cargoExe = Find-CargoExe
+    if ($null -eq $cargoExe) {
+        Install-WingetPackage -Id 'Rustlang.Rustup' -Label 'Rustup (for GlazeTiler)' -Summary $Summary
+        $cargoExe = Find-CargoExe
+    }
+    if ($null -ne $cargoExe) {
+        Write-Host "  [INSTALL] Building/installing GlazeTiler via cargo..." -ForegroundColor Cyan
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $cargoExe install --git https://github.com/Dutch-Raptor/glazetiler.git
+            if ($LASTEXITCODE -eq 0) {
+                [void]$Summary.Add("[OK] Installed GlazeTiler via cargo.")
+            } else {
+                [void]$Summary.Add("[WARN] 'cargo install glazetiler' exited with code $LASTEXITCODE.")
+            }
+        } catch {
+            [void]$Summary.Add("[WARN] Failed to install GlazeTiler: $($_.Exception.Message)")
+        } finally {
+            $ErrorActionPreference = $prev
+        }
+    } else {
+        [void]$Summary.Add("[INFO] Restart terminal after Rustup setup and run: cargo install --git https://github.com/Dutch-Raptor/glazetiler.git")
+    }
+}
+
+function Install-PSFzfModule {
+    param([System.Collections.ArrayList]$Summary)
+    $ps7ModDir = Join-Path $UserProfile 'Documents\PowerShell\Modules\PSFzf'
+    if ((Test-Path -LiteralPath $ps7ModDir) -or ($null -ne (Get-Module -ListAvailable -Name PSFzf -ErrorAction SilentlyContinue))) {
+        Write-Host "  [SKIP] PSFzf module is already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] PSFzf module already installed.")
+        return
+    }
+    Write-Host "  [INSTALL] Installing PSFzf PowerShell module..." -ForegroundColor Cyan
+    $pwshExe = Find-PwshExe
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        if ($null -ne $pwshExe) {
+            & $pwshExe -NoProfile -NonInteractive -Command "`$ConfirmPreference = 'None'; Install-Module -Name PSFzf -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop"
+            $modCode = $LASTEXITCODE
+        } else {
+            $oldConfirm = $ConfirmPreference
+            $ConfirmPreference = 'None'
+            try {
+                Install-Module -Name PSFzf -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop
+                $modCode = 0
+            } finally {
+                $ConfirmPreference = $oldConfirm
+            }
+        }
+        if ($modCode -eq 0) {
+            [void]$Summary.Add("[OK] Installed PSFzf module.")
+        } else {
+            [void]$Summary.Add("[WARN] PSFzf install exited with code $modCode.")
+        }
+    } catch {
+        Write-Warning "PSFzf installation encountered an error: $($_.Exception.Message)"
+        [void]$Summary.Add("[WARN] PSFzf install failed: $($_.Exception.Message)")
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 function Expand-Placeholders {
     param(
         [Parameter(Mandatory = $true)][string]$Content,
         [Parameter(Mandatory = $true)][string]$PythonwPath
     )
+    $userProfileJson = $UserProfile.Replace('\', '\\')
     $result = $Content.Replace('{{PYTHONW_PATH}}', $PythonwPath)
     $result = $result.Replace('{{USERPROFILE_SLASH}}', $UserProfileSlash)
+    $result = $result.Replace('{{USERPROFILE_JSON}}', $userProfileJson)
     $result = $result.Replace('{{APPDATA}}', $AppData)
     return $result
 }
@@ -363,31 +654,293 @@ function Install-SpicetifyCli {
     }
 }
 
-function Show-InteractiveMenu {
+function Get-SelectedDownloadsList {
+    param(
+        [Parameter(Mandatory = $true)][array]$Items,
+        [Parameter(Mandatory = $true)][bool]$IncludeApps
+    )
+    $result = New-Object System.Collections.Generic.List[string]
+    if (-not $IncludeApps) {
+        return @()
+    }
+    foreach ($item in $Items) {
+        if (-not $item.Selected) { continue }
+        foreach ($dl in @($item.Downloads)) {
+            if (-not [string]::IsNullOrWhiteSpace($dl) -and -not $result.Contains($dl)) {
+                [void]$result.Add($dl)
+            }
+        }
+    }
+    return $result.ToArray()
+}
+
+function Write-TuiLine {
+    param(
+        [string]$Text = '',
+        [string]$ForegroundColor = 'Gray',
+        [int]$Width = 76
+    )
+    $out = $Text
+    if ($out.Length -gt $Width) {
+        $out = $out.Substring(0, $Width)
+    } elseif ($out.Length -lt $Width) {
+        $out = $out.PadRight($Width)
+    }
+    Write-Host $out -ForegroundColor $ForegroundColor
+}
+
+function Render-InteractiveMenuFrame {
+    param(
+        [Parameter(Mandatory = $true)][array]$Items,
+        [Parameter(Mandatory = $true)][bool]$IncludeApps,
+        [Parameter(Mandatory = $true)][int]$CursorIndex,
+        [Parameter(Mandatory = $true)][int]$PacFrame,
+        [string]$StatusMsg = '',
+        [string]$PresetName = '',
+        [int]$BoxWidth = 76
+    )
+    $innerW = $BoxWidth - 4
+    $trackW = 18
+    $pos = $PacFrame % $trackW
+    $eaten = if ($pos -gt 0) { '-' * $pos } else { '' }
+    $pac = if (($PacFrame % 2) -eq 0) { 'C' } else { 'c' }
+    $sbRem = New-Object System.Text.StringBuilder
+    for ($col = $pos + 1; $col -lt $trackW; $col++) {
+        if (($col % 3) -eq 0) {
+            [void]$sbRem.Append('o')
+        } else {
+            [void]$sbRem.Append(' ')
+        }
+    }
+    $remStr = $sbRem.ToString()
+
+    $adminYes = Test-IsAdmin
+    $adminText = if ($adminYes) { 'Admin: YES' } else { 'Admin: NO ' }
+    $adminColor = if ($adminYes) { 'Green' } else { 'Yellow' }
+
+    # Header bar + interactive Pac-Man track (1 line)
+    $titleLeft = '  TRXSH04 DOTFILES  ['
+    $titleRight = "]  $adminText"
+    $padGap = $BoxWidth - ($titleLeft.Length + $trackW + $titleRight.Length)
+    if ($padGap -lt 0) { $padGap = 0 }
+    Write-TuiLine -Text ('=' * $BoxWidth) -ForegroundColor Cyan -Width $BoxWidth
+    Write-Host $titleLeft -NoNewline -ForegroundColor Cyan
+    if ($eaten.Length -gt 0) {
+        Write-Host $eaten -NoNewline -ForegroundColor DarkCyan
+    }
+    Write-Host $pac -NoNewline -ForegroundColor Yellow
+    if ($remStr.Length -gt 0) {
+        Write-Host $remStr -NoNewline -ForegroundColor White
+    }
+    Write-Host ']  ' -NoNewline -ForegroundColor Cyan
+    Write-Host $adminText -NoNewline -ForegroundColor $adminColor
+    if ($padGap -gt 0) { Write-Host (' ' * $padGap) -NoNewline }
+    Write-Host ""
+    Write-TuiLine -Text ('=' * $BoxWidth) -ForegroundColor Cyan -Width $BoxWidth
+
+    # Compact 1-line component rows
+    for ($i = 0; $i -lt $Items.Count; $i++) {
+        $item = $Items[$i]
+        $isCur = ($i -eq $CursorIndex)
+        $ptr = if ($isCur) { '>' } else { ' ' }
+        $mark = if ($item.Selected) { 'x' } else { ' ' }
+        $numStr = ('{0,2}' -f ($i + 1))
+        $dlCount = @($item.Downloads).Count
+        $badge = if ($dlCount -eq 0) {
+            '[repo only]'
+        } elseif (-not $IncludeApps) {
+            '[cfg only]'
+        } elseif ($dlCount -eq 1) {
+            '[1 pkg]'
+        } else {
+            "[$dlCount pkgs]"
+        }
+        $tagPart = if ([string]::IsNullOrWhiteSpace($item.Tag)) { '' } else { " $($item.Tag)" }
+        $leftText = ("  {0} [{1}] {2}. {3}{4}" -f $ptr, $mark, $numStr, $item.Name, $tagPart)
+        $gap = $BoxWidth - $leftText.Length - $badge.Length - 2
+        if ($gap -lt 1) { $gap = 1 }
+        $rowLine = $leftText + (' ' * $gap) + $badge
+
+        $fg = if ($isCur) {
+            'Yellow'
+        } elseif ($item.Selected) {
+            'Green'
+        } else {
+            'Gray'
+        }
+        Write-TuiLine -Text $rowLine -ForegroundColor $fg -Width $BoxWidth
+    }
+
+    # Downloads toggle row
+    $dlIdx = $Items.Count
+    $isDlCur = ($CursorIndex -eq $dlIdx)
+    $dlPtr = if ($isDlCur) { '>' } else { ' ' }
+    $dlMark = if ($IncludeApps) { 'x' } else { ' ' }
+    $dlState = if ($IncludeApps) { '[ON]' } else { '[OFF]' }
+    $dlLeft = ("  {0} [{1}] {2,2}. Download & install missing apps, tools & fonts" -f $dlPtr, $dlMark, ($dlIdx + 1))
+    $dlGap = $BoxWidth - $dlLeft.Length - $dlState.Length - 2
+    if ($dlGap -lt 1) { $dlGap = 1 }
+    $dlLine = $dlLeft + (' ' * $dlGap) + $dlState
+    $dlFg = if ($isDlCur) {
+        'Yellow'
+    } elseif ($IncludeApps) {
+        'Cyan'
+    } else {
+        'DarkGray'
+    }
+    Write-TuiLine -Text $dlLine -ForegroundColor $dlFg -Width $BoxWidth
+
+    # Live Inspector Box for the highlighted row (5 lines)
+    $borderH = '+' + ('-' * ($BoxWidth - 2)) + '+'
+    Write-TuiLine -Text $borderH -ForegroundColor DarkCyan -Width $BoxWidth
+    if ($CursorIndex -lt $Items.Count) {
+        $cur = $Items[$CursorIndex]
+        $curDlList = @($cur.Downloads)
+        $dlDesc = if ($curDlList.Count -eq 0) {
+            'None (bundled directly in repo)'
+        } elseif (-not $IncludeApps) {
+            '(skipped - app downloads are OFF)'
+        } else {
+            ($curDlList -join ', ')
+        }
+        $cfgDesc = [string]$cur.Configs
+        $hdrTitle = "  Inspecting: $($cur.Name)"
+        if (-not [string]::IsNullOrWhiteSpace($cur.Tag)) {
+            $hdrTitle += " $($cur.Tag)"
+        }
+        $line1 = '| ' + $hdrTitle.TrimStart().PadRight($innerW) + ' |'
+        $dText = "Downloads: $dlDesc"
+        if ($dText.Length -gt $innerW) { $dText = $dText.Substring(0, $innerW - 3) + '...' }
+        $cText = "Configs:   $cfgDesc"
+        if ($cText.Length -gt $innerW) { $cText = $cText.Substring(0, $innerW - 3) + '...' }
+        Write-TuiLine -Text $line1 -ForegroundColor Cyan -Width $BoxWidth
+        Write-TuiLine -Text ('| ' + $dText.PadRight($innerW) + ' |') -ForegroundColor White -Width $BoxWidth
+        Write-TuiLine -Text ('| ' + $cText.PadRight($innerW) + ' |') -ForegroundColor Gray -Width $BoxWidth
+    } else {
+        $hdrTitle = 'Inspecting: Download & install missing apps, tools & fonts'
+        $dText = if ($IncludeApps) {
+            'Mode: ON  - installs missing winget apps, cargo/pip tools & fonts'
+        } else {
+            'Mode: OFF - skips all downloads and deploys config files only'
+        }
+        $cText = 'Tip: Press [Space] or [d] anytime to flip app downloads ON/OFF'
+        Write-TuiLine -Text ('| ' + $hdrTitle.PadRight($innerW) + ' |') -ForegroundColor Cyan -Width $BoxWidth
+        Write-TuiLine -Text ('| ' + $dText.PadRight($innerW) + ' |') -ForegroundColor White -Width $BoxWidth
+        Write-TuiLine -Text ('| ' + $cText.PadRight($innerW) + ' |') -ForegroundColor Gray -Width $BoxWidth
+    }
+    Write-TuiLine -Text $borderH -ForegroundColor DarkCyan -Width $BoxWidth
+
+    # Deduplicated live download summary (2 lines max)
+    $selCount = @($Items | Where-Object { $_.Selected }).Count
+    $plannedDownloads = @(Get-SelectedDownloadsList -Items $Items -IncludeApps $IncludeApps)
+    if ($selCount -eq 0) {
+        Write-TuiLine -Text '  Will download (0): Nothing selected.' -ForegroundColor Yellow -Width $BoxWidth
+        Write-TuiLine -Text '' -ForegroundColor Gray -Width $BoxWidth
+    } elseif (-not $IncludeApps) {
+        Write-TuiLine -Text "  Selected: $selCount component(s) | App downloads: OFF (configs only)" -ForegroundColor Yellow -Width $BoxWidth
+        Write-TuiLine -Text '' -ForegroundColor Gray -Width $BoxWidth
+    } else {
+        $summaryText = if ($plannedDownloads.Count -eq 0) {
+            '  Will download (0): none'
+        } else {
+            "  Will download ($($plannedDownloads.Count)): $($plannedDownloads -join ', ')"
+        }
+        if ($summaryText.Length -le $BoxWidth) {
+            Write-TuiLine -Text $summaryText -ForegroundColor Cyan -Width $BoxWidth
+            Write-TuiLine -Text '' -ForegroundColor Gray -Width $BoxWidth
+        } else {
+            $cut = $summaryText.LastIndexOf(', ', $BoxWidth - 1)
+            if ($cut -lt 20) { $cut = $BoxWidth }
+            $firstLine = $summaryText.Substring(0, $cut)
+            $secondLine = '    ' + $summaryText.Substring($cut).TrimStart(',', ' ')
+            if ($secondLine.Length -gt $BoxWidth) {
+                $secondLine = $secondLine.Substring(0, $BoxWidth - 3) + '...'
+            }
+            Write-TuiLine -Text $firstLine -ForegroundColor Cyan -Width $BoxWidth
+            Write-TuiLine -Text $secondLine -ForegroundColor DarkCyan -Width $BoxWidth
+        }
+    }
+
+    # Toast / preset indicator + controls bar
+    $toastLine = if (-not [string]::IsNullOrWhiteSpace($StatusMsg)) {
+        "  >> $StatusMsg"
+    } elseif (-not [string]::IsNullOrWhiteSpace($PresetName)) {
+        "  Preset: $PresetName"
+    } else {
+        ''
+    }
+    $toastColor = if ($StatusMsg -match 'Select at least') { 'Red' } else { 'Magenta' }
+    Write-TuiLine -Text $toastLine -ForegroundColor $toastColor -Width $BoxWidth
+    Write-TuiLine -Text '  [Up/Dn/jk] Move  [Space] Toggle  [p] Preset  [d] Downloads' -ForegroundColor DarkGray -Width $BoxWidth
+    Write-TuiLine -Text '  [a] All  [n] None  [Enter] Start  [q/Esc] Quit' -ForegroundColor DarkGray -Width $BoxWidth
+}
+
+function Show-FallbackMenu {
     param(
         [Parameter(Mandatory = $true)][array]$Items,
         [Parameter(Mandatory = $true)][ref]$InstallAppsFlag
     )
+    $adminState = if (Test-IsAdmin) { 'Yes' } else { 'No' }
+    $adminColor = if (Test-IsAdmin) { 'Green' } else { 'Yellow' }
+
     while ($true) {
         Write-Host ""
-        Write-Host "========================================" -ForegroundColor Cyan
-        Write-Host "   TRXSH04 Windows Dotfiles Installer   " -ForegroundColor Cyan
-        Write-Host "========================================" -ForegroundColor Cyan
+        Write-Host "==============================================================" -ForegroundColor Cyan
+        Write-Host "             TRXSH04 Windows Dotfiles Installer               " -ForegroundColor Cyan
+        Write-Host "==============================================================" -ForegroundColor Cyan
+        Write-Host "  Running as Admin: " -NoNewline -ForegroundColor DarkGray
+        Write-Host $adminState -ForegroundColor $adminColor
         Write-Host ""
 
         for ($i = 0; $i -lt $Items.Count; $i++) {
-            $mark = if ($Items[$i].Selected) { 'x' } else { ' ' }
-            $color = if ($Items[$i].Selected) { 'Green' } else { 'Gray' }
-            Write-Host ("  [{0}] {1}. {2}" -f $mark, ($i + 1), $Items[$i].Label) -ForegroundColor $color
+            $item = $Items[$i]
+            $mark = if ($item.Selected) { 'x' } else { ' ' }
+            $numStr = ('{0,2}' -f ($i + 1))
+            $titleColor = if ($item.Selected) { 'Green' } else { 'Gray' }
+
+            Write-Host ("  [{0}] {1}. {2}" -f $mark, $numStr, $item.Name) -NoNewline -ForegroundColor $titleColor
+            if (-not [string]::IsNullOrWhiteSpace($item.Tag)) {
+                $tagColor = if ($item.Tag -match 'Admin') { 'Yellow' } else { 'DarkCyan' }
+                Write-Host "  $($item.Tag)" -ForegroundColor $tagColor
+            } else {
+                Write-Host ""
+            }
+
+            $dlList = @($item.Downloads)
+            if ($dlList.Count -eq 0) {
+                Write-Host "          Downloads: None (bundled in repo)" -ForegroundColor DarkGray
+            } elseif ($InstallAppsFlag.Value) {
+                $dlText = $dlList -join ', '
+                $dlColor = if ($item.Selected) { 'Cyan' } else { 'DarkGray' }
+                Write-Host "          Downloads: $dlText" -ForegroundColor $dlColor
+            } else {
+                Write-Host "          Downloads: (skipped - configs only)" -ForegroundColor DarkGray
+            }
+
+            Write-Host "          Configs:   $($item.Configs)" -ForegroundColor DarkGray
         }
 
         $appsMark = if ($InstallAppsFlag.Value) { 'x' } else { ' ' }
         $appsColor = if ($InstallAppsFlag.Value) { 'Yellow' } else { 'Gray' }
         Write-Host ""
-        Write-Host ("  [{0}] {1}. Install missing apps & fonts (winget + Spicetify CLI + JetBrainsMono Nerd Font)" -f $appsMark, ($Items.Count + 1)) -ForegroundColor $appsColor
+        Write-Host ("  [{0}] {1,2}. Download & install missing apps, tools & fonts" -f $appsMark, ($Items.Count + 1)) -ForegroundColor $appsColor
 
         Write-Host ""
-        Write-Host "Enter numbers to toggle (e.g. 1 3 5 or 2,4), [a] All, [n] None, [Enter] Start, [q] Quit" -ForegroundColor DarkGray
+        Write-Host "--------------------------------------------------------------" -ForegroundColor DarkGray
+        $selectedCount = @($Items | Where-Object { $_.Selected }).Count
+        $plannedDownloads = @(Get-SelectedDownloadsList -Items $Items -IncludeApps $InstallAppsFlag.Value)
+        if ($selectedCount -eq 0) {
+            Write-Host "  Nothing selected." -ForegroundColor Yellow
+        } elseif (-not $InstallAppsFlag.Value) {
+            Write-Host "  Selected: $selectedCount component(s) | App downloads: OFF (configs only)" -ForegroundColor Yellow
+        } elseif ($plannedDownloads.Count -eq 0) {
+            Write-Host "  Selected: $selectedCount component(s) | Will download (0): none" -ForegroundColor Cyan
+        } else {
+            Write-Host "  Will download ($($plannedDownloads.Count)): $($plannedDownloads -join ', ')" -ForegroundColor Cyan
+        }
+        Write-Host "--------------------------------------------------------------" -ForegroundColor DarkGray
+        Write-Host ""
+        Write-Host "Toggle numbers (e.g. 1 3 10 or 2,5), [a] All, [n] None, [d] Downloads, [Enter] Start, [q] Quit" -ForegroundColor DarkGray
         $choice = Read-Host "Selection"
 
         if ([string]::IsNullOrWhiteSpace($choice)) {
@@ -403,6 +956,8 @@ function Show-InteractiveMenu {
         } elseif ($trimmed -eq 'n') {
             foreach ($item in $Items) { $item.Selected = $false }
             $InstallAppsFlag.Value = $false
+        } elseif ($trimmed -eq 'd') {
+            $InstallAppsFlag.Value = -not $InstallAppsFlag.Value
         } else {
             $tokens = $trimmed -split '[\s,]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
             foreach ($tok in $tokens) {
@@ -416,6 +971,129 @@ function Show-InteractiveMenu {
                 }
             }
         }
+    }
+}
+
+function Show-InteractiveMenu {
+    param(
+        [Parameter(Mandatory = $true)][array]$Items,
+        [Parameter(Mandatory = $true)][ref]$InstallAppsFlag
+    )
+    if (-not (Test-CanUseTui)) {
+        return (Show-FallbackMenu -Items $Items -InstallAppsFlag $InstallAppsFlag)
+    }
+
+    $presets = @(
+        @{ Name = 'Core Rice';       Keys = @('glazewm','yasb','flow-launcher','everything','powershell','windows-terminal','windhawk','spicetify','wallpapers'); Apps = $true },
+        @{ Name = 'Full Everything'; Keys = @($Items | ForEach-Object { $_.Key }); Apps = $true },
+        @{ Name = 'Terminal Stack';  Keys = @('powershell','windows-terminal'); Apps = $true },
+        @{ Name = 'Configs Only';    Keys = $null; Apps = $false }
+    )
+    $presetIdx = 0
+    $cursor = 0
+    $maxIdx = $Items.Count # 0..Items.Count-1 are components; Items.Count is downloads toggle
+    $pacFrame = 0
+    $statusMsg = ''
+    $boxW = 76
+    try {
+        $winW = [Console]::WindowWidth
+        if ($winW -gt 0 -and $winW -lt 78) {
+            $boxW = [Math]::Max(58, $winW - 2)
+        }
+    } catch {
+        $boxW = 76
+    }
+
+    $prevCursorVisible = $true
+    try {
+        $prevCursorVisible = [Console]::CursorVisible
+        [Console]::CursorVisible = $false
+    } catch {
+        $prevCursorVisible = $true
+    }
+
+    try {
+        try { Clear-Host } catch { }
+        while ($true) {
+            try {
+                [Console]::SetCursorPosition(0, 0)
+            } catch {
+                try { Clear-Host } catch { }
+            }
+
+            Render-InteractiveMenuFrame `
+                -Items $Items `
+                -IncludeApps $InstallAppsFlag.Value `
+                -CursorIndex $cursor `
+                -PacFrame $pacFrame `
+                -StatusMsg $statusMsg `
+                -PresetName $presets[$presetIdx].Name `
+                -BoxWidth $boxW
+
+            $keyInfo = [Console]::ReadKey($true)
+            $pacFrame++
+            $statusMsg = ''
+
+            $k = $keyInfo.Key
+            $ch = [string]$keyInfo.KeyChar
+            $chLower = $ch.ToLowerInvariant()
+
+            if ($k -eq [ConsoleKey]::UpArrow -or $chLower -eq 'k' -or $chLower -eq 'w') {
+                $cursor--
+                if ($cursor -lt 0) { $cursor = $maxIdx }
+            } elseif ($k -eq [ConsoleKey]::DownArrow -or $chLower -eq 'j' -or $chLower -eq 's') {
+                $cursor++
+                if ($cursor -gt $maxIdx) { $cursor = 0 }
+            } elseif ($k -eq [ConsoleKey]::Spacebar) {
+                if ($cursor -lt $Items.Count) {
+                    $Items[$cursor].Selected = -not $Items[$cursor].Selected
+                    $state = if ($Items[$cursor].Selected) { 'ON' } else { 'OFF' }
+                    $statusMsg = "$($Items[$cursor].Name) -> $state"
+                } else {
+                    $InstallAppsFlag.Value = -not $InstallAppsFlag.Value
+                    $state = if ($InstallAppsFlag.Value) { 'ON' } else { 'OFF' }
+                    $statusMsg = "App downloads -> $state"
+                }
+            } elseif ($chLower -eq 'd') {
+                $InstallAppsFlag.Value = -not $InstallAppsFlag.Value
+                $state = if ($InstallAppsFlag.Value) { 'ON' } else { 'OFF' }
+                $statusMsg = "App downloads -> $state"
+            } elseif ($chLower -eq 'p') {
+                $presetIdx = ($presetIdx + 1) % $presets.Count
+                $p = $presets[$presetIdx]
+                if ($null -ne $p.Keys) {
+                    foreach ($item in $Items) {
+                        $item.Selected = ($p.Keys -contains $item.Key)
+                    }
+                }
+                $InstallAppsFlag.Value = $p.Apps
+                $statusMsg = "Applied preset: $($p.Name)"
+            } elseif ($chLower -eq 'a') {
+                foreach ($item in $Items) { $item.Selected = $true }
+                $InstallAppsFlag.Value = $true
+                $presetIdx = 1
+                $statusMsg = 'Selected all components + downloads ON'
+            } elseif ($chLower -eq 'n') {
+                foreach ($item in $Items) { $item.Selected = $false }
+                $InstallAppsFlag.Value = $false
+                $statusMsg = 'Cleared all selections'
+            } elseif ($k -eq [ConsoleKey]::Enter) {
+                $selCount = @($Items | Where-Object { $_.Selected }).Count
+                if ($selCount -eq 0) {
+                    $statusMsg = 'Select at least 1 component first (or press q to quit).'
+                } else {
+                    Write-Host ""
+                    return $true
+                }
+            } elseif ($chLower -eq 'q' -or $k -eq [ConsoleKey]::Escape) {
+                Write-Host ""
+                return $false
+            }
+        }
+    } finally {
+        try {
+            [Console]::CursorVisible = $prevCursorVisible
+        } catch { }
     }
 }
 
@@ -482,13 +1160,94 @@ try {
     # Selection Menu / CLI Flags
     # ==============================================================================
     $menuItems = @(
-        [PSCustomObject]@{ Key = 'glazewm';       Label = 'GlazeWM (tiling window manager config)';                                 Selected = $true },
-        [PSCustomObject]@{ Key = 'yasb';          Label = 'YASB (status bar, styles, custom Antigravity usage widget)';             Selected = $true },
-        [PSCustomObject]@{ Key = 'flow-launcher'; Label = 'Flow Launcher (settings, custom tb theme, safe plugin configs)';         Selected = $true },
-        [PSCustomObject]@{ Key = 'everything';    Label = 'Everything (voidtools search backend for Flow Launcher)';                Selected = $true },
-        [PSCustomObject]@{ Key = 'windhawk';      Label = 'Windhawk (10 active mods + registry settings, requires Admin)';          Selected = $true },
-        [PSCustomObject]@{ Key = 'spicetify';     Label = 'Spicetify (config-xpui.ini + Hazy theme)';                               Selected = $true },
-        [PSCustomObject]@{ Key = 'wallpapers';    Label = 'Wallpapers (34 images -> ~\Wallpapers)';                                 Selected = $true }
+        [PSCustomObject]@{
+            Key       = 'glazewm'
+            Name      = 'GlazeWM'
+            Tag       = ''
+            Downloads = @('GlazeWM', 'Rustup + GlazeTiler (cargo)', 'JetBrainsMono Nerd Font')
+            Configs   = '~/.glzr/glazewm/config.yaml'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'yasb'
+            Name      = 'YASB'
+            Tag       = ''
+            Downloads = @('YASB', 'Python 3.13 + PyQt6 (pip)', 'JetBrainsMono Nerd Font')
+            Configs   = '~/.config/yasb/ (bar, styles, Antigravity widget)'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'flow-launcher'
+            Name      = 'Flow Launcher'
+            Tag       = ''
+            Downloads = @('Flow Launcher', 'Everything', 'JetBrainsMono Nerd Font')
+            Configs   = 'Settings, tb.xaml theme, Explorer wired to Everything'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'everything'
+            Name      = 'Everything'
+            Tag       = ''
+            Downloads = @('Everything')
+            Configs   = 'Everything.ini + background startup & service'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'powershell'
+            Name      = 'PowerShell 7 + Oh My Posh'
+            Tag       = ''
+            Downloads = @('PowerShell 7', 'Oh My Posh', 'eza', 'fzf', 'PSFzf (module)', 'JetBrainsMono Nerd Font')
+            Configs   = 'PS7 profile, TokyoNight OMP theme, regenerated .omp.ps1'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'windows-terminal'
+            Name      = 'Windows Terminal'
+            Tag       = ''
+            Downloads = @('Windows Terminal', 'JetBrainsMono Nerd Font')
+            Configs   = 'TokyoNightStorm scheme, acrylic, Nerd Font'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'windhawk'
+            Name      = 'Windhawk'
+            Tag       = '[Admin required]'
+            Downloads = @('Windhawk')
+            Configs   = '10 mod registry settings (HKLM)'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'spicetify'
+            Name      = 'Spicetify'
+            Tag       = ''
+            Downloads = @('Spotify (website .exe)', 'Spicetify CLI + Marketplace')
+            Configs   = 'config-xpui.ini + Hazy theme'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'wallpapers'
+            Name      = 'Wallpapers'
+            Tag       = ''
+            Downloads = @()
+            Configs   = '34 images -> ~/Wallpapers'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'zen'
+            Name      = 'Zen Browser'
+            Tag       = '[optional]'
+            Downloads = @('Zen Browser')
+            Configs   = 'Mods, shortcuts, user.js & UI prefs (no pins/history)'
+            Selected  = $false
+        },
+        [PSCustomObject]@{
+            Key       = 'antigravity'
+            Name      = 'Google Antigravity'
+            Tag       = '[optional]'
+            Downloads = @('Google Antigravity')
+            Configs   = 'App install only (powers YASB Antigravity widget)'
+            Selected  = $false
+        }
     )
 
     $doInstallApps = $true
@@ -509,6 +1268,10 @@ try {
             }
             foreach ($item in $menuItems) {
                 $item.Selected = ($requested -contains $item.Key)
+            }
+        } else {
+            foreach ($item in $menuItems) {
+                $item.Selected = $true
             }
         }
     } else {
@@ -547,15 +1310,33 @@ try {
 
         if ($selectedKeys -contains 'glazewm') {
             Install-WingetPackage -Id 'glzr-io.glazewm' -Label 'GlazeWM' -Summary $summary
+            Install-GlazeTiler -Summary $summary
         }
         if ($selectedKeys -contains 'yasb') {
             Install-WingetPackage -Id 'AmN.yasb' -Label 'YASB' -Summary $summary
+            Install-PyQt6 -Summary $summary
         }
         if ($selectedKeys -contains 'flow-launcher') {
             Install-WingetPackage -Id 'Flow-Launcher.Flow-Launcher' -Label 'Flow Launcher' -Summary $summary
         }
         if (($selectedKeys -contains 'everything') -or ($selectedKeys -contains 'flow-launcher')) {
             Install-WingetPackage -Id 'voidtools.Everything' -Label 'Everything (Flow Launcher search backend)' -Summary $summary
+        }
+        if ($selectedKeys -contains 'powershell') {
+            Install-WingetPackage -Id 'Microsoft.PowerShell' -Label 'PowerShell 7' -Summary $summary
+            Install-WingetPackage -Id 'JanDeDobbeleer.OhMyPosh' -Label 'Oh My Posh' -Summary $summary
+            Install-WingetPackage -Id 'eza-community.eza' -Label 'eza (modern ls)' -Summary $summary
+            Install-WingetPackage -Id 'junegunn.fzf' -Label 'fzf (fuzzy finder)' -Summary $summary
+            Install-PSFzfModule -Summary $summary
+        }
+        if ($selectedKeys -contains 'windows-terminal') {
+            Install-WingetPackage -Id 'Microsoft.WindowsTerminal' -Label 'Windows Terminal' -Summary $summary
+        }
+        if ($selectedKeys -contains 'zen') {
+            Install-WingetPackage -Id 'Zen-Team.Zen-Browser' -Label 'Zen Browser' -Summary $summary
+        }
+        if ($selectedKeys -contains 'antigravity') {
+            Install-WingetPackage -Id 'Google.Antigravity' -Label 'Google Antigravity' -Summary $summary
         }
         if ($selectedKeys -contains 'windhawk') {
             Install-WingetPackage -Id 'RamenSoftware.Windhawk' -Label 'Windhawk' -Summary $summary
@@ -578,7 +1359,7 @@ try {
             Install-SpicetifyCli -Summary $summary
         }
 
-        if (($selectedKeys -contains 'glazewm') -or ($selectedKeys -contains 'yasb') -or ($selectedKeys -contains 'flow-launcher')) {
+        if (($selectedKeys -contains 'glazewm') -or ($selectedKeys -contains 'yasb') -or ($selectedKeys -contains 'flow-launcher') -or ($selectedKeys -contains 'powershell') -or ($selectedKeys -contains 'windows-terminal')) {
             if (Test-JetBrainsNerdFontInstalled) {
                 Write-Host "  [SKIP] JetBrainsMono Nerd Font is already installed." -ForegroundColor DarkGray
                 [void]$summary.Add("[SKIP] JetBrainsMono Nerd Font already installed.")
@@ -1006,6 +1787,177 @@ try {
             }
             Write-Host "  [OK] Wallpapers ($($wpFiles.Count) files) -> $wpDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] Copied $($wpFiles.Count) wallpapers to $wpDstDir")
+        }
+    }
+
+    # 8. PowerShell + Oh My Posh
+    if ($selectedKeys -contains 'powershell') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying PowerShell' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        $psSrcDir = Join-Path $RepoRoot 'powershell'
+        if (Test-Path -LiteralPath $psSrcDir) {
+            $profileSrc = Join-Path $psSrcDir 'Microsoft.PowerShell_profile.ps1'
+            $profileDst = Join-Path $UserProfile 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1'
+            if (Test-Path -LiteralPath $profileSrc) {
+                Backup-Path -TargetPath $profileDst -RelativeName 'powershell\Microsoft.PowerShell_profile.ps1'
+                Write-Utf8NoBom -Path $profileDst -Content (Read-Utf8Text -Path $profileSrc)
+            }
+
+            $themeSrc = Join-Path $psSrcDir 'tokyonight_storm.omp.json'
+            $themeDst = Join-Path $UserProfile 'tokyonight_storm.omp.json'
+            if (Test-Path -LiteralPath $themeSrc) {
+                Backup-Path -TargetPath $themeDst -RelativeName 'powershell\tokyonight_storm.omp.json'
+                Write-Utf8NoBom -Path $themeDst -Content (Read-Utf8Text -Path $themeSrc)
+            }
+
+            $ompInitDst = Join-Path $UserProfile '.omp.ps1'
+            Backup-Path -TargetPath $ompInitDst -RelativeName 'powershell\.omp.ps1'
+            $ompExe = Find-OhMyPoshExe
+            $ompInitWritten = $false
+            if ($null -ne $ompExe -and (Test-Path -LiteralPath $themeDst)) {
+                $prev = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                try {
+                    $ompInitLines = @(& $ompExe init pwsh --config $themeDst 2>$null)
+                    if ($LASTEXITCODE -eq 0 -and $ompInitLines.Count -gt 0) {
+                        Write-Utf8NoBom -Path $ompInitDst -Content ($ompInitLines -join "`r`n")
+                        $ompInitWritten = $true
+                    }
+                } catch {
+                    $ompInitWritten = $false
+                } finally {
+                    $ErrorActionPreference = $prev
+                }
+            }
+            if (-not $ompInitWritten) {
+                $fallbackInit = 'if (Get-Command oh-my-posh -ErrorAction SilentlyContinue) { oh-my-posh init pwsh --config "$HOME\tokyonight_storm.omp.json" | Invoke-Expression }'
+                Write-Utf8NoBom -Path $ompInitDst -Content $fallbackInit
+            }
+
+            Write-Host "  [OK] PowerShell + Oh My Posh -> $profileDst" -ForegroundColor Green
+            [void]$summary.Add("[OK] PowerShell 7 profile, TokyoNight theme, and .omp.ps1 deployed.")
+        }
+    }
+
+    # 9. Windows Terminal
+    if ($selectedKeys -contains 'windows-terminal') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying Terminal' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        $wtSrc = Join-Path $RepoRoot 'windows-terminal\settings.json'
+        $wtLocalState = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
+        if (Test-Path -LiteralPath $wtSrc) {
+            Ensure-Dir -Path $wtLocalState
+            $wtDst = Join-Path $wtLocalState 'settings.json'
+            Backup-Path -TargetPath $wtDst -RelativeName 'windows-terminal\settings.json'
+            $renderedWt = Expand-Placeholders -Content (Read-Utf8Text -Path $wtSrc) -PythonwPath $pythonwPath
+            Write-Utf8NoBom -Path $wtDst -Content $renderedWt
+            Write-Host "  [OK] Windows Terminal -> $wtDst" -ForegroundColor Green
+            [void]$summary.Add("[OK] Windows Terminal settings deployed to $wtDst")
+        }
+    }
+
+    # 10. Zen Browser (customizations only - no pins, tabs, or personal data)
+    if ($selectedKeys -contains 'zen') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying Zen Browser' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        $zenSrc = Join-Path $RepoRoot 'zen'
+        if (Test-Path -LiteralPath $zenSrc) {
+            $zenExePath = $null
+            $zenProcs = @(Get-Process -Name 'zen' -ErrorAction SilentlyContinue)
+            if ($zenProcs.Count -gt 0) {
+                try {
+                    $zenExePath = $zenProcs[0].Path
+                } catch {
+                    $zenExePath = $null
+                }
+                Write-Host "  [INFO] Stopping running Zen Browser before writing configs..." -ForegroundColor DarkGray
+                $zenProcs | Stop-Process -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 600
+            }
+
+            $zenProfile = Find-ZenProfileDir
+            if ($null -eq $zenProfile) {
+                $zenExe = Find-ZenExe
+                if ($null -ne $zenExe) {
+                    $prev = $ErrorActionPreference
+                    $ErrorActionPreference = 'Continue'
+                    try {
+                        & $zenExe -CreateProfile 'Default User' 2>$null | Out-Null
+                    } finally {
+                        $ErrorActionPreference = $prev
+                    }
+                    Start-Sleep -Milliseconds 500
+                    $zenProfile = Find-ZenProfileDir
+                }
+            }
+
+            if ($null -eq $zenProfile) {
+                Write-Warning "Zen Browser profile not found. Open Zen once, then run '.\install.ps1 -Only zen -SkipApps'."
+                [void]$summary.Add("[INFO] Open Zen Browser once to create a profile, then re-run '.\install.ps1 -Only zen -SkipApps'.")
+            } else {
+                foreach ($jsonFile in @('zen-themes.json', 'customKeys.json')) {
+                    $jfSrc = Join-Path $zenSrc $jsonFile
+                    $jfDst = Join-Path $zenProfile $jsonFile
+                    if (Test-Path -LiteralPath $jfSrc) {
+                        Backup-Path -TargetPath $jfDst -RelativeName "zen\$jsonFile"
+                        Copy-Item -LiteralPath $jfSrc -Destination $jfDst -Force
+                    }
+                }
+
+                $chromeSrc = Join-Path $zenSrc 'chrome'
+                $chromeDst = Join-Path $zenProfile 'chrome'
+                if (Test-Path -LiteralPath $chromeSrc) {
+                    Backup-Path -TargetPath $chromeDst -RelativeName 'zen\chrome'
+                    Ensure-Dir -Path $chromeDst
+                    Copy-Item -Path (Join-Path $chromeSrc '*') -Destination $chromeDst -Recurse -Force
+                }
+
+                $combinedParts = New-Object System.Collections.Generic.List[string]
+                $userJsSrc = Join-Path $zenSrc 'user.js'
+                if (Test-Path -LiteralPath $userJsSrc) {
+                    [void]$combinedParts.Add('// --- Base user.js ---')
+                    [void]$combinedParts.Add((Read-Utf8Text -Path $userJsSrc).TrimEnd())
+                }
+                $zenPrefsSrc = Join-Path $zenSrc 'zen-prefs.js'
+                if (Test-Path -LiteralPath $zenPrefsSrc) {
+                    if ($combinedParts.Count -gt 0) { [void]$combinedParts.Add('') }
+                    [void]$combinedParts.Add('// --- Zen UI & Mod Preferences ---')
+                    [void]$combinedParts.Add((Read-Utf8Text -Path $zenPrefsSrc).TrimEnd())
+                }
+                if ($combinedParts.Count -gt 0) {
+                    $userJsDst = Join-Path $zenProfile 'user.js'
+                    Backup-Path -TargetPath $userJsDst -RelativeName 'zen\user.js'
+                    Write-Utf8NoBom -Path $userJsDst -Content (($combinedParts -join "`r`n") + "`r`n")
+                }
+
+                if ($null -ne $zenExePath -and (Test-Path -LiteralPath $zenExePath)) {
+                    Start-Process -FilePath $zenExePath | Out-Null
+                    Write-Host "  [INFO] Restarted Zen Browser." -ForegroundColor DarkGray
+                }
+
+                Write-Host "  [OK] Zen Browser -> $zenProfile" -ForegroundColor Green
+                [void]$summary.Add("[OK] Zen Browser customizations (mods, shortcuts, user.js & UI prefs - no pins/history) deployed to $zenProfile")
+            }
+        }
+    }
+
+    # 11. Google Antigravity (app install only)
+    if ($selectedKeys -contains 'antigravity') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Checking Antigravity' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        if (-not $doInstallApps) {
+            [void]$summary.Add("[INFO] Google Antigravity is app-only; re-run without -SkipApps to install Google.Antigravity.")
+        } else {
+            Write-Host "  [OK] Google Antigravity -> ready" -ForegroundColor Green
+            [void]$summary.Add("[INFO] Sign into Google Antigravity (and ensure 'agy' CLI is set up) for live YASB quota data.")
         }
     }
 

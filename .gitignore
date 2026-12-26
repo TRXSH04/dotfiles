@@ -27,3 +27,13 @@ everything/Everything.db
 everything/Run History.csv
 everything/Search History.csv
 everything/*.tmp
+
+# Zen Browser personal state (pins, tabs, sessions, accounts)
+zen/zen-sessions*
+zen/zen-spaces*
+zen/*.sqlite*
+zen/cookies*
+zen/logins*
+zen/key4.db
+zen/places*
+zen/signedInUser.json
