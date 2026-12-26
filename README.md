@@ -4,7 +4,7 @@ My Windows desktop setup with an interactive one-command installer.
 
 ## Install
 
-Run in PowerShell *(as **Administrator** if restoring Windhawk or installing the Everything Service)*:
+Run in PowerShell *(prompts once for UAC if installing Windhawk mods or the Everything Service from a standard terminal)*:
 
 ```powershell
 irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
@@ -20,7 +20,7 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 - **Windows Terminal** — `windows-terminal/settings.json` (`TokyoNightStorm`, acrylic, JetBrainsMono Nerd Font)
 - **Fastfetch** — `fastfetch/` (Pond Linux butterfly logo + 3-group tree layout)
 - **btop** — `btop/btop.conf` (follows terminal theme, transparent, rounded braille graphs)
-- **Windhawk** — `windhawk/mods.json` (10 mods + settings)
+- **Windhawk** — `windhawk/mods.json` (10 precompiled mods + full HKLM settings, auto-installed)
 - **Spicetify** — `spicetify/` (`config-xpui.ini`, `Hazy` theme)
 - **Wallpapers** — `wallpapers/` (34 images)
 - **Zen Browser** *(optional)* — `zen/` (Zen Mods, `customKeys.json`, `user.js` & UI prefs — no pins, tabs, or personal data)
@@ -43,11 +43,11 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 <details>
 <summary>Post-Install Notes</summary>
 
-Most steps (Flow Launcher plugins, GlazeTiler, PyQt6, PATH refresh, YASB popup startup shortcut, GlazeWM `wtd`->`wt` fallback, Everything startup) are automated by `install.ps1`. See **[SETUP.md](SETUP.md)** for the full manual checklist.
+Most steps (Windhawk precompiled mods + settings, Everything Service, Flow Launcher plugins, GlazeTiler, PyQt6, PATH refresh, YASB popup startup shortcut, GlazeWM `wtd`->`wt` fallback, Windows Terminal `pwsh.exe` detection) are automated by `install.ps1`. At the end, it prints a tailored **What You Need To Do Next** checklist. See **[SETUP.md](SETUP.md)** for the full reference guide.
 
-- **Windhawk:** Install the 10 listed mods in the Windhawk UI so they compile with the restored settings.
-- **Spicetify:** Sign into the website version of Spotify (`Spotify.Spotify`) once, then run `spicetify backup apply`.
-- **Optional apps:** Everything Service (if not run as Admin), Antigravity sign-in + `agy` CLI, Argus Task Manager replacement, and ZapFast WhatsApp QR login.
+- **Windhawk:** Automatically downloads all 10 precompiled mods, restores settings, and restarts the Windhawk service (approving the single UAC prompt).
+- **Spicetify:** Sign into the website version of Spotify (`Spotify.Spotify`) once, then run `spicetify backup apply` (or `spicetify apply` on re-runs).
+- **Optional apps:** Everything Service (if installed without Windhawk/UAC), Antigravity sign-in + `agy` CLI, Argus Task Manager replacement, and ZapFast WhatsApp QR login.
 </details>
 
 <details>

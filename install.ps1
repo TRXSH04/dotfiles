@@ -124,6 +124,7 @@ function Find-PythonExe {
 
     foreach ($p in $candidates) {
         if (-not (Test-Path -LiteralPath $p)) { continue }
+        if ($p -match '(?i)\\Microsoft\\WindowsApps\\python\.exe$') { continue }
         $prev = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
@@ -141,19 +142,21 @@ function Find-PythonExe {
 }
 
 function Detect-PythonwPath {
-    $cmd = Get-Command pythonw.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
-        return ($cmd.Source -replace '\\', '/')
-    }
-    $localPy = Join-Path $env:LOCALAPPDATA 'Python\bin\pythonw.exe'
-    if (Test-Path -LiteralPath $localPy) {
-        return ($localPy -replace '\\', '/')
-    }
     $pyExe = Find-PythonExe
     if ($null -ne $pyExe) {
         $sibPyw = Join-Path (Split-Path -Path $pyExe -Parent) 'pythonw.exe'
         if (Test-Path -LiteralPath $sibPyw) {
             return ($sibPyw -replace '\\', '/')
+        }
+    }
+    $localPy = Join-Path $env:LOCALAPPDATA 'Python\bin\pythonw.exe'
+    if (Test-Path -LiteralPath $localPy) {
+        return ($localPy -replace '\\', '/')
+    }
+    $cmd = Get-Command pythonw.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        if ($cmd.Source -notmatch '(?i)\\Microsoft\\WindowsApps\\pythonw\.exe$') {
+            return ($cmd.Source -replace '\\', '/')
         }
     }
     return "$UserProfileSlash/AppData/Local/Python/bin/pythonw.exe"
@@ -189,12 +192,16 @@ function Find-OhMyPoshExe {
 }
 
 function Find-PwshExe {
+    $pfPwsh = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+    if (-not [string]::IsNullOrWhiteSpace($pfPwsh) -and (Test-Path -LiteralPath $pfPwsh)) {
+        return $pfPwsh
+    }
     $cmd = Get-Command pwsh.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
         return $cmd.Source
     }
     $candidates = @(
-        (Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\Microsoft.PowerShell_8wekyb3d8bbwe\pwsh.exe'),
         (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pwsh.exe')
     )
     foreach ($p in $candidates) {
@@ -383,6 +390,28 @@ function Find-EverythingExe {
         }
     }
     $cmd = Get-Command Everything.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        return $cmd.Source
+    }
+    return $null
+}
+
+function Find-FlowLauncherExe {
+    $flRoot = Join-Path $env:LOCALAPPDATA 'FlowLauncher'
+    $direct = Join-Path $flRoot 'Flow.Launcher.exe'
+    if (Test-Path -LiteralPath $direct) {
+        return $direct
+    }
+    if (Test-Path -LiteralPath $flRoot) {
+        $appDirs = @(Get-ChildItem -LiteralPath $flRoot -Directory -Filter 'app-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
+        foreach ($d in $appDirs) {
+            $exe = Join-Path $d.FullName 'Flow.Launcher.exe'
+            if (Test-Path -LiteralPath $exe) {
+                return $exe
+            }
+        }
+    }
+    $cmd = Get-Command Flow.Launcher.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
         return $cmd.Source
     }
@@ -626,14 +655,18 @@ function Install-PSFzfModule {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         if ($null -ne $pwshExe) {
-            & $pwshExe -NoProfile -NonInteractive -Command "`$ConfirmPreference = 'None'; Install-Module -Name PSFzf -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop"
+            & $pwshExe -NoProfile -NonInteractive -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; `$ConfirmPreference = 'None'; Install-Module -Name PSFzf -Scope CurrentUser -Force -AllowClobber -Confirm:`$false -ErrorAction Stop"
             $modCode = $LASTEXITCODE
         } else {
             $oldConfirm = $ConfirmPreference
             $ConfirmPreference = 'None'
             try {
-                Install-Module -Name PSFzf -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop
+                if ($null -eq (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {
+                    Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force -Confirm:$false | Out-Null
+                }
+                Install-Module -Name PSFzf -Scope CurrentUser -Force -AllowClobber -Confirm:$false -ErrorAction Stop
                 $modCode = 0
             } finally {
                 $ConfirmPreference = $oldConfirm
@@ -650,6 +683,22 @@ function Install-PSFzfModule {
     } finally {
         $ErrorActionPreference = $prev
     }
+}
+
+function Add-NextStep {
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$List,
+        [Parameter(Mandatory = $true)][string]$Title,
+        [Parameter(Mandatory = $true)][string]$Detail,
+        [string]$Command = '',
+        [switch]$Optional
+    )
+    [void]$List.Add([PSCustomObject]@{
+        Title    = $Title
+        Detail   = $Detail
+        Command  = $Command
+        Optional = [bool]$Optional
+    })
 }
 
 function Expand-Placeholders {
@@ -884,15 +933,31 @@ function Install-FlowLauncherPlugins {
 
 function Install-SpicetifyCli {
     param([System.Collections.ArrayList]$Summary)
+    $marketplaceDir = Join-Path $AppData 'spicetify\CustomApps\marketplace'
     if ($null -ne (Find-SpicetifyExe)) {
         Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
         [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
+        if (-not (Test-Path -LiteralPath $marketplaceDir)) {
+            Write-Host "  [INSTALL] Installing Spicetify Marketplace..." -ForegroundColor Cyan
+            try {
+                $origPref = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+                Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.ps1' | Invoke-Expression
+                $ErrorActionPreference = $origPref
+                [void]$Summary.Add("[OK] Installed Spicetify Marketplace.")
+            } catch {
+                Write-Warning "Spicetify Marketplace installation encountered an error: $($_.Exception.Message)"
+                [void]$Summary.Add("[WARN] Spicetify Marketplace install error: $($_.Exception.Message)")
+            }
+        }
         return
     }
     Write-Host "  [INSTALL] Installing Spicetify CLI and Marketplace..." -ForegroundColor Cyan
     try {
         $origPref = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/cli/main/install.ps1' | Invoke-Expression
         Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.ps1' | Invoke-Expression
         $ErrorActionPreference = $origPref
@@ -901,6 +966,404 @@ function Install-SpicetifyCli {
         Write-Warning "Spicetify installation encountered an error: $($_.Exception.Message)"
         [void]$Summary.Add("[WARN] Spicetify install error: $($_.Exception.Message)")
     }
+}
+
+function Get-WindhawkSubfolders {
+    param([string]$Architecture = '')
+    $isArm64 = ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64')
+    $archTokens = @()
+    if ([string]::IsNullOrWhiteSpace($Architecture)) {
+        $archTokens = @('x86', 'x86-64')
+    } else {
+        $archTokens = @($Architecture -split '\|' | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ -ne '' })
+    }
+    $subs = New-Object System.Collections.Generic.List[string]
+    foreach ($tok in $archTokens) {
+        switch ($tok) {
+            'x86' {
+                if (-not $subs.Contains('32')) { [void]$subs.Add('32') }
+            }
+            'x86-64' {
+                if (-not $subs.Contains('64')) { [void]$subs.Add('64') }
+                if ($isArm64 -and -not $subs.Contains('arm64')) { [void]$subs.Add('arm64') }
+            }
+            'amd64' {
+                if (-not $subs.Contains('64')) { [void]$subs.Add('64') }
+            }
+            'arm64' {
+                if ($isArm64 -and -not $subs.Contains('arm64')) { [void]$subs.Add('arm64') }
+            }
+        }
+    }
+    return $subs.ToArray()
+}
+
+function Stage-WindhawkPrecompiledMods {
+    param(
+        [Parameter(Mandatory = $true)][array]$Mods,
+        [Parameter(Mandatory = $true)][string]$StageDir
+    )
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $baseUrl = 'https://mods.windhawk.net/mods'
+    $srcOutDir = Join-Path $StageDir 'ModsSource'
+    Ensure-Dir -Path $srcOutDir
+
+    $records = New-Object System.Collections.Generic.List[object]
+    $headers = @{ 'User-Agent' = 'TRXSH04-dotfiles' }
+
+    foreach ($mod in $Mods) {
+        $modId = [string]$mod.id
+        $modVer = [string]$mod.version
+        $modArch = if ($mod.PSObject.Properties['architecture']) { [string]$mod.architecture } else { '' }
+        $modInclude = if ($mod.PSObject.Properties['include']) { [string]$mod.include } else { '' }
+        $modExclude = if ($mod.PSObject.Properties['exclude']) { [string]$mod.exclude } else { '' }
+        $modIncCustom = if ($mod.PSObject.Properties['includeCustom']) { [string]$mod.includeCustom } else { '' }
+        $modExcCustom = if ($mod.PSObject.Properties['excludeCustom']) { [string]$mod.excludeCustom } else { '' }
+        $modCustomOnly = if ($mod.PSObject.Properties['includeExcludeCustomOnly']) { [int]$mod.includeExcludeCustomOnly } else { 0 }
+        $modCritical = if ($mod.PSObject.Properties['patternsMatchCriticalSystemProcesses']) { [int]$mod.patternsMatchCriticalSystemProcesses } else { 0 }
+        $modDisabled = if ($mod.PSObject.Properties['disabled']) { [int]$mod.disabled } else { 0 }
+        $modSettings = if ($mod.PSObject.Properties['settings'] -and $null -ne $mod.settings) { @($mod.settings) } else { @() }
+
+        $subfolders = @(Get-WindhawkSubfolders -Architecture $modArch)
+        $libFileName = ''
+        $stagedOk = $false
+        $errText = ''
+
+        Write-Host "  [DOWNLOAD] Windhawk mod: $modId (v$modVer)..." -ForegroundColor Cyan
+        try {
+            if ($subfolders.Count -eq 0) {
+                throw "No supported architecture subfolders for '$modArch'."
+            }
+
+            $cppDst = Join-Path $srcOutDir "$modId.wh.cpp"
+            Invoke-WebRequest -Uri "$baseUrl/$modId.wh.cpp" -OutFile $cppDst -Headers $headers -UseBasicParsing -ErrorAction Stop
+
+            $tryVersions = New-Object System.Collections.Generic.List[string]
+            if (-not [string]::IsNullOrWhiteSpace($modVer)) {
+                [void]$tryVersions.Add($modVer)
+            }
+
+            $lastDlErr = $null
+            $downloaded = $false
+            for ($attempt = 0; $attempt -lt 2 -and -not $downloaded; $attempt++) {
+                $verToUse = if ($attempt -lt $tryVersions.Count) { $tryVersions[$attempt] } else { '' }
+                if ([string]::IsNullOrWhiteSpace($verToUse)) {
+                    $vResp = Invoke-WebRequest -Uri "$baseUrl/$modId/versions.json" -Headers $headers -UseBasicParsing -ErrorAction Stop
+                    $vList = @(ConvertFrom-JsonArray -JsonText $vResp.Content)
+                    if ($vList.Count -eq 0) {
+                        throw "No versions found in versions.json for $modId."
+                    }
+                    $verToUse = [string]$vList[$vList.Count - 1].version
+                }
+
+                $rand6 = Get-Random -Minimum 100000 -Maximum 999999
+                $candidateLib = "${modId}_${verToUse}_${rand6}.dll"
+                $tempFiles = New-Object System.Collections.Generic.List[string]
+                try {
+                    foreach ($sf in $subfolders) {
+                        $sfDir = Join-Path $StageDir "Engine\Mods\$sf"
+                        Ensure-Dir -Path $sfDir
+                        $dllDst = Join-Path $sfDir $candidateLib
+                        Invoke-WebRequest -Uri "$baseUrl/$modId/${verToUse}_${sf}.dll" -OutFile $dllDst -Headers $headers -UseBasicParsing -ErrorAction Stop
+                        [void]$tempFiles.Add($dllDst)
+                    }
+                    $modVer = $verToUse
+                    $libFileName = $candidateLib
+                    $downloaded = $true
+                } catch {
+                    $lastDlErr = $_.Exception.Message
+                    foreach ($tf in $tempFiles) {
+                        if (Test-Path -LiteralPath $tf) {
+                            Remove-Item -LiteralPath $tf -Force -ErrorAction SilentlyContinue
+                        }
+                    }
+                    if ($attempt -eq 0) {
+                        try {
+                            $vResp = Invoke-WebRequest -Uri "$baseUrl/$modId/versions.json" -Headers $headers -UseBasicParsing -ErrorAction Stop
+                            $vList = @(ConvertFrom-JsonArray -JsonText $vResp.Content)
+                            if ($vList.Count -gt 0) {
+                                $latestVer = [string]$vList[$vList.Count - 1].version
+                                if (-not [string]::IsNullOrWhiteSpace($latestVer) -and -not $tryVersions.Contains($latestVer)) {
+                                    [void]$tryVersions.Add($latestVer)
+                                } else {
+                                    break
+                                }
+                            } else {
+                                break
+                            }
+                        } catch {
+                            break
+                        }
+                    }
+                }
+            }
+
+            if (-not $downloaded) {
+                throw "Failed to download precompiled DLL(s): $lastDlErr"
+            }
+            $stagedOk = $true
+        } catch {
+            $errText = $_.Exception.Message
+            Write-Warning "Failed to stage Windhawk mod '$modId': $errText"
+        }
+
+        [void]$records.Add([ordered]@{
+            id                                   = $modId
+            version                              = $modVer
+            libraryFileName                      = $libFileName
+            disabled                             = $modDisabled
+            include                              = $modInclude
+            exclude                              = $modExclude
+            architecture                         = $modArch
+            includeCustom                        = $modIncCustom
+            excludeCustom                        = $modExcCustom
+            includeExcludeCustomOnly             = $modCustomOnly
+            patternsMatchCriticalSystemProcesses = $modCritical
+            settings                             = @($modSettings)
+            subfolders                           = @($subfolders)
+            stagedOk                             = $stagedOk
+            error                                = $errText
+        })
+    }
+
+    return $records.ToArray()
+}
+
+function Invoke-PrivilegedSetup {
+    param(
+        [string]$WindhawkStageDir = '',
+        [string]$WindhawkManifestPath = '',
+        [string]$EverythingExe = '',
+        [bool]$IsAdmin = $false
+    )
+    $guid = [guid]::NewGuid().ToString('N')
+    $configPath = Join-Path $env:TEMP "trxsh04-priv-cfg-$guid.json"
+    $workerPath = Join-Path $env:TEMP "trxsh04-priv-run-$guid.ps1"
+    $resultPath = Join-Path $env:TEMP "trxsh04-priv-res-$guid.json"
+
+    $cfg = [ordered]@{
+        windhawkStageDir     = $WindhawkStageDir
+        windhawkManifestPath = $WindhawkManifestPath
+        everythingExe        = $EverythingExe
+        resultPath           = $resultPath
+    }
+    Write-Utf8NoBom -Path $configPath -Content (ConvertTo-Json -InputObject $cfg -Depth 5)
+
+    $workerCode = @'
+param([string]$ConfigPath)
+$ErrorActionPreference = 'Stop'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$cfg = ([System.IO.File]::ReadAllText($ConfigPath, [System.Text.Encoding]::UTF8)) | ConvertFrom-Json
+$res = [ordered]@{
+    windhawkInstalled   = 0
+    windhawkFailed      = 0
+    windhawkErrors      = @()
+    everythingServiceOk = $false
+    error               = ''
+}
+$whErrors = New-Object System.Collections.Generic.List[string]
+try {
+    if (-not [string]::IsNullOrWhiteSpace($cfg.windhawkManifestPath) -and (Test-Path -LiteralPath $cfg.windhawkManifestPath)) {
+        $whDataRoot = Join-Path $env:ProgramData 'Windhawk'
+        $whSrcDst = Join-Path $whDataRoot 'ModsSource'
+        $whModsDst = Join-Path $whDataRoot 'Engine\Mods'
+        foreach ($d in @($whSrcDst, (Join-Path $whModsDst '32'), (Join-Path $whModsDst '64'))) {
+            if (-not (Test-Path -LiteralPath $d)) {
+                New-Item -ItemType Directory -Path $d -Force | Out-Null
+            }
+        }
+
+        $rawManifest = [System.IO.File]::ReadAllText($cfg.windhawkManifestPath, [System.Text.Encoding]::UTF8)
+        $parsedMods = $rawManifest | ConvertFrom-Json
+        $mods = if ($null -eq $parsedMods) { @() } elseif ($parsedMods -is [System.Array]) { $parsedMods } else { ,@($parsedMods) }
+
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        $baseKey = $hklm.CreateSubKey('SOFTWARE\Windhawk\Engine\Mods')
+        try {
+            $epochSec = [int][Math]::Floor(((Get-Date).ToUniversalTime() - (New-Object DateTime(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))).TotalSeconds)
+            foreach ($mod in $mods) {
+                $modId = [string]$mod.id
+                if (-not [bool]$mod.stagedOk) {
+                    $res.windhawkFailed++
+                    [void]$whErrors.Add("${modId}: $($mod.error)")
+                    continue
+                }
+                try {
+                    $libName = [string]$mod.libraryFileName
+                    $srcCpp = Join-Path $cfg.windhawkStageDir "ModsSource\$modId.wh.cpp"
+                    if (-not (Test-Path -LiteralPath $srcCpp)) {
+                        throw "Staged source missing for $modId."
+                    }
+                    Copy-Item -LiteralPath $srcCpp -Destination (Join-Path $whSrcDst "$modId.wh.cpp") -Force
+
+                    $sfArr = if ($mod.subfolders -is [System.Array]) { $mod.subfolders } else { ,@($mod.subfolders) }
+                    foreach ($sf in $sfArr) {
+                        $sfStr = [string]$sf
+                        $srcDll = Join-Path $cfg.windhawkStageDir "Engine\Mods\$sfStr\$libName"
+                        $dstSubDir = Join-Path $whModsDst $sfStr
+                        if (-not (Test-Path -LiteralPath $dstSubDir)) {
+                            New-Item -ItemType Directory -Path $dstSubDir -Force | Out-Null
+                        }
+                        if (-not (Test-Path -LiteralPath $srcDll)) {
+                            throw "Staged DLL missing: $srcDll"
+                        }
+                        Copy-Item -LiteralPath $srcDll -Destination (Join-Path $dstSubDir $libName) -Force
+
+                        $prefix = $modId + '_'
+                        foreach ($oldFile in @(Get-ChildItem -LiteralPath $dstSubDir -File -Filter "$prefix*.dll" -ErrorAction SilentlyContinue)) {
+                            if ($oldFile.Name -ieq $libName) { continue }
+                            $tail = $oldFile.Name.Substring($prefix.Length, $oldFile.Name.Length - $prefix.Length - 4)
+                            if ($tail -match '(^|_)[0-9]+$') {
+                                Remove-Item -LiteralPath $oldFile.FullName -Force -ErrorAction SilentlyContinue
+                            }
+                        }
+                    }
+
+                    $modKey = $baseKey.CreateSubKey($modId)
+                    try {
+                        $modKey.SetValue('LibraryFileName', $libName, [Microsoft.Win32.RegistryValueKind]::String)
+                        $modKey.SetValue('Version', [string]$mod.version, [Microsoft.Win32.RegistryValueKind]::String)
+                        $modKey.SetValue('Disabled', [int]$mod.disabled, [Microsoft.Win32.RegistryValueKind]::DWord)
+                        $modKey.SetValue('Include', [string]$mod.include, [Microsoft.Win32.RegistryValueKind]::String)
+                        $modKey.SetValue('Exclude', [string]$mod.exclude, [Microsoft.Win32.RegistryValueKind]::String)
+                        $modKey.SetValue('Architecture', [string]$mod.architecture, [Microsoft.Win32.RegistryValueKind]::String)
+                        $modKey.SetValue('SettingsChangeTime', $epochSec, [Microsoft.Win32.RegistryValueKind]::DWord)
+                        if (-not [string]::IsNullOrWhiteSpace([string]$mod.includeCustom)) {
+                            $modKey.SetValue('IncludeCustom', [string]$mod.includeCustom, [Microsoft.Win32.RegistryValueKind]::String)
+                        }
+                        if (-not [string]::IsNullOrWhiteSpace([string]$mod.excludeCustom)) {
+                            $modKey.SetValue('ExcludeCustom', [string]$mod.excludeCustom, [Microsoft.Win32.RegistryValueKind]::String)
+                        }
+                        if ([int]$mod.includeExcludeCustomOnly -ne 0) {
+                            $modKey.SetValue('IncludeExcludeCustomOnly', [int]$mod.includeExcludeCustomOnly, [Microsoft.Win32.RegistryValueKind]::DWord)
+                        }
+                        if ([int]$mod.patternsMatchCriticalSystemProcesses -ne 0) {
+                            $modKey.SetValue('PatternsMatchCriticalSystemProcesses', [int]$mod.patternsMatchCriticalSystemProcesses, [Microsoft.Win32.RegistryValueKind]::DWord)
+                        }
+
+                        $settingsKey = $modKey.CreateSubKey('Settings')
+                        try {
+                            foreach ($existingName in @($settingsKey.GetValueNames())) {
+                                $settingsKey.DeleteValue($existingName, $false)
+                            }
+                            if ($null -ne $mod.settings) {
+                                $sArr = if ($mod.settings -is [System.Array]) { $mod.settings } else { ,@($mod.settings) }
+                                foreach ($entry in $sArr) {
+                                    $kindName = [string]$entry.kind
+                                    switch ($kindName) {
+                                        'DWord' {
+                                            $settingsKey.SetValue([string]$entry.name, [int]$entry.value, [Microsoft.Win32.RegistryValueKind]::DWord)
+                                        }
+                                        'QWord' {
+                                            $settingsKey.SetValue([string]$entry.name, [long]$entry.value, [Microsoft.Win32.RegistryValueKind]::QWord)
+                                        }
+                                        'ExpandString' {
+                                            $settingsKey.SetValue([string]$entry.name, [string]$entry.value, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                                        }
+                                        default {
+                                            $settingsKey.SetValue([string]$entry.name, [string]$entry.value, [Microsoft.Win32.RegistryValueKind]::String)
+                                        }
+                                    }
+                                }
+                            }
+                        } finally {
+                            $settingsKey.Close()
+                        }
+                    } finally {
+                        $modKey.Close()
+                    }
+                    $res.windhawkInstalled++
+                } catch {
+                    $res.windhawkFailed++
+                    [void]$whErrors.Add("${modId}: $($_.Exception.Message)")
+                }
+            }
+        } finally {
+            $baseKey.Close()
+            $hklm.Close()
+        }
+
+        $whSvc = Get-Service -Name 'Windhawk' -ErrorAction SilentlyContinue
+        if ($null -ne $whSvc) {
+            try {
+                if ($whSvc.Status -eq 'Running') {
+                    Restart-Service -Name 'Windhawk' -Force -ErrorAction Stop
+                } else {
+                    Start-Service -Name 'Windhawk' -ErrorAction Stop
+                }
+            } catch {
+                [void]$whErrors.Add("Windhawk service restart: $($_.Exception.Message)")
+            }
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($cfg.everythingExe) -and (Test-Path -LiteralPath $cfg.everythingExe)) {
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $cfg.everythingExe -install-service | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                $res.everythingServiceOk = $true
+            }
+            & $cfg.everythingExe -install-run-on-system-startup | Out-Null
+        } finally {
+            $ErrorActionPreference = $prev
+        }
+    }
+} catch {
+    $res.error = $_.Exception.Message
+}
+$res.windhawkErrors = $whErrors.ToArray()
+[System.IO.File]::WriteAllText($cfg.resultPath, (ConvertTo-Json -InputObject $res -Depth 6), $utf8NoBom)
+'@
+    Write-Utf8NoBom -Path $workerPath -Content $workerCode
+
+    $out = [PSCustomObject]@{
+        uacDeclined         = $false
+        windhawkInstalled   = 0
+        windhawkFailed      = 0
+        windhawkErrors      = @()
+        everythingServiceOk = $false
+        error               = ''
+    }
+
+    try {
+        if ($IsAdmin) {
+            & $workerPath -ConfigPath $configPath
+        } else {
+            Write-Host "  [UAC] Requesting Administrator permission to install Windhawk mods & system services..." -ForegroundColor Yellow
+            try {
+                $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $workerPath + '"'), '-ConfigPath', ('"' + $configPath + '"')) -Verb RunAs -Wait -PassThru -ErrorAction Stop
+                if ($null -eq $proc) {
+                    $out.uacDeclined = $true
+                    return $out
+                }
+            } catch {
+                $out.uacDeclined = $true
+                $out.error = $_.Exception.Message
+                return $out
+            }
+        }
+
+        if (Test-Path -LiteralPath $resultPath) {
+            $parsed = (Read-Utf8Text -Path $resultPath) | ConvertFrom-Json
+            $out.windhawkInstalled = [int]$parsed.windhawkInstalled
+            $out.windhawkFailed = [int]$parsed.windhawkFailed
+            $out.windhawkErrors = if ($null -ne $parsed.windhawkErrors) { @($parsed.windhawkErrors) } else { @() }
+            $out.everythingServiceOk = [bool]$parsed.everythingServiceOk
+            $out.error = [string]$parsed.error
+        } else {
+            $out.error = 'Elevated helper did not write a result file.'
+        }
+    } finally {
+        foreach ($tmp in @($configPath, $workerPath, $resultPath)) {
+            if (-not [string]::IsNullOrWhiteSpace($tmp) -and (Test-Path -LiteralPath $tmp)) {
+                Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    return $out
 }
 
 function Get-SelectedDownloadsList {
@@ -1475,9 +1938,9 @@ try {
         [PSCustomObject]@{
             Key       = 'windhawk'
             Name      = 'Windhawk'
-            Tag       = '[Admin required]'
+            Tag       = '[UAC prompt]'
             Downloads = @('Windhawk')
-            Configs   = '10 mod registry settings (HKLM)'
+            Configs   = '10 precompiled mods + HKLM settings (auto-installed)'
             Selected  = $true
         },
         [PSCustomObject]@{
@@ -1577,6 +2040,8 @@ try {
     }
 
     $summary = New-Object System.Collections.ArrayList
+    $nextSteps = New-Object System.Collections.ArrayList
+    $deferredEverythingExe = ''
     $pythonwPath = Detect-PythonwPath
     $isAdmin = Test-IsAdmin
 
@@ -1673,6 +2138,7 @@ try {
     # ==============================================================================
     # Config Deployment
     # ==============================================================================
+    $pythonwPath = Detect-PythonwPath
     Write-Host "--- Deploying Configurations ---" -ForegroundColor Cyan
     $deployTotal = $selectedKeys.Count
     $deployDone = 0
@@ -1752,7 +2218,7 @@ try {
             [void]$summary.Add("[OK] YASB config, styles, assets, and agy scripts deployed to $yasbDstDir")
             [void]$summary.Add("[INFO] YASB agy_usage widget uses pythonw: $pythonwPath (requires 'agy' CLI for live quota data).")
             if (-not (Test-PyQt6Installed)) {
-                [void]$summary.Add("[INFO] Install Python + 'pip install PyQt6' for the YASB Antigravity usage popup.")
+                Add-NextStep -List $nextSteps -Title 'Install PyQt6 for YASB popup' -Detail 'Restart your terminal so Python is on PATH, then run:' -Command 'pip install PyQt6'
             }
         }
     }
@@ -1811,15 +2277,22 @@ try {
                                 [void]$summary.Add("[OK] Installed Everything Service for instant NTFS indexing.")
                             } else {
                                 [void]$summary.Add("[WARN] Everything Service install exited with code $LASTEXITCODE.")
+                                Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'Open Everything -> Tools -> Options -> General -> check Everything Service -> OK.'
                             }
                         } finally {
                             $ErrorActionPreference = $prev
                         }
+                    } elseif ($selectedKeys -contains 'windhawk') {
+                        $deferredEverythingExe = $evExe
                     } else {
-                        [void]$summary.Add("[INFO] Enable 'Everything Service' in Everything Options (or re-run install.ps1 as Administrator) for instant NTFS indexing without UAC prompts.")
+                        Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'Open Everything -> Tools -> Options -> General -> check Everything Service -> OK (avoids UAC prompts).'
                     }
                 } elseif ($evSvcCheckFailed -and -not $isAdmin) {
-                    [void]$summary.Add("[INFO] Enable 'Everything Service' in Everything Options (or re-run install.ps1 as Administrator) for instant NTFS indexing without UAC prompts.")
+                    if ($selectedKeys -contains 'windhawk') {
+                        $deferredEverythingExe = $evExe
+                    } else {
+                        Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'Open Everything -> Tools -> Options -> General -> check Everything Service -> OK (avoids UAC prompts).'
+                    }
                 }
 
                 $hklmRun = Get-ItemProperty -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Everything' -ErrorAction SilentlyContinue
@@ -1879,8 +2352,34 @@ try {
             $mainSrc = Join-Path $flowSrcDir 'Settings\Settings.json'
             $mainDst = Join-Path $dstSettings 'Settings.json'
             if (Test-Path -LiteralPath $mainSrc) {
+                $existingPyPath = ''
+                if (Test-Path -LiteralPath $mainDst) {
+                    try {
+                        $oldMain = (Read-Utf8Text -Path $mainDst) | ConvertFrom-Json
+                        if ($null -ne $oldMain.PluginSettings -and -not [string]::IsNullOrWhiteSpace([string]$oldMain.PluginSettings.PythonExecutablePath)) {
+                            $candPy = [string]$oldMain.PluginSettings.PythonExecutablePath
+                            if (Test-Path -LiteralPath $candPy) {
+                                $existingPyPath = $candPy
+                            }
+                        }
+                    } catch { }
+                }
                 Backup-Path -TargetPath $mainDst -RelativeName 'flow-launcher\Settings\Settings.json'
-                Copy-Item -LiteralPath $mainSrc -Destination $mainDst -Force
+                $renderedMain = Expand-Placeholders -Content (Read-Utf8Text -Path $mainSrc) -PythonwPath $pythonwPath
+                if (-not [string]::IsNullOrWhiteSpace($existingPyPath)) {
+                    try {
+                        $newMain = $renderedMain | ConvertFrom-Json
+                        if ($null -ne $newMain.PluginSettings) {
+                            if ($newMain.PluginSettings.PSObject.Properties['PythonExecutablePath']) {
+                                $newMain.PluginSettings.PythonExecutablePath = $existingPyPath
+                            } else {
+                                $newMain.PluginSettings | Add-Member -MemberType NoteProperty -Name 'PythonExecutablePath' -Value $existingPyPath
+                            }
+                        }
+                        $renderedMain = $newMain | ConvertTo-Json -Depth 20
+                    } catch { }
+                }
+                Write-Utf8NoBom -Path $mainDst -Content $renderedMain
             }
 
             $themeSrc = Join-Path $flowSrcDir 'Themes\tb.xaml'
@@ -1952,13 +2451,16 @@ try {
                         Write-Host "         - pm install $($pl.Name)  (v$($pl.Version))" -ForegroundColor DarkGray
                     }
                     $names = ($remainingPlugins | ForEach-Object { $_.Name }) -join ', '
-                    [void]$summary.Add("[INFO] Flow Launcher plugins to install via 'pm install': $names")
+                    Add-NextStep -List $nextSteps -Title 'Install remaining Flow Launcher plugins' -Detail "Inside Flow Launcher, run 'pm install <Name>' for: $names"
                 }
             }
 
+            if ($null -eq $flowExePath -or -not (Test-Path -LiteralPath $flowExePath)) {
+                $flowExePath = Find-FlowLauncherExe
+            }
             if ($null -ne $flowExePath -and (Test-Path -LiteralPath $flowExePath)) {
                 Start-Process -FilePath $flowExePath | Out-Null
-                Write-Host "  [INFO] Restarted Flow Launcher." -ForegroundColor DarkGray
+                Write-Host "  [INFO] Started Flow Launcher." -ForegroundColor DarkGray
             }
 
             Write-Host "  [OK] Flow Launcher -> $flowDstDir" -ForegroundColor Green
@@ -1966,7 +2468,7 @@ try {
         }
     }
 
-    # 5. Windhawk
+    # 5. Windhawk (downloads precompiled mods + writes HKLM settings + restarts service)
     if ($selectedKeys -contains 'windhawk') {
         $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
         $deployDone++
@@ -1975,55 +2477,54 @@ try {
         $modsJsonPath = Join-Path $RepoRoot 'windhawk\mods.json'
         if (Test-Path -LiteralPath $modsJsonPath) {
             $mods = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $modsJsonPath))
-            if ($isAdmin) {
-                $hklm = [Microsoft.Win32.Registry]::LocalMachine
-                $baseKey = $hklm.CreateSubKey('SOFTWARE\Windhawk\Engine\Mods')
-                try {
-                    foreach ($mod in $mods) {
-                        $modKey = $baseKey.CreateSubKey([string]$mod.id)
-                        try {
-                            $modKey.SetValue('Disabled', [int]$mod.disabled, [Microsoft.Win32.RegistryValueKind]::DWord)
-                            if ($null -ne $mod.settings -and @($mod.settings).Count -gt 0) {
-                                $settingsKey = $modKey.CreateSubKey('Settings')
-                                try {
-                                    foreach ($entry in $mod.settings) {
-                                        $kindName = [string]$entry.kind
-                                        switch ($kindName) {
-                                            'DWord' {
-                                                $settingsKey.SetValue([string]$entry.name, [int]$entry.value, [Microsoft.Win32.RegistryValueKind]::DWord)
-                                            }
-                                            'QWord' {
-                                                $settingsKey.SetValue([string]$entry.name, [long]$entry.value, [Microsoft.Win32.RegistryValueKind]::QWord)
-                                            }
-                                            'ExpandString' {
-                                                $settingsKey.SetValue([string]$entry.name, [string]$entry.value, [Microsoft.Win32.RegistryValueKind]::ExpandString)
-                                            }
-                                            default {
-                                                $settingsKey.SetValue([string]$entry.name, [string]$entry.value, [Microsoft.Win32.RegistryValueKind]::String)
-                                            }
-                                        }
-                                    }
-                                } finally {
-                                    $settingsKey.Close()
-                                }
-                            }
-                        } finally {
-                            $modKey.Close()
-                        }
-                    }
-                } finally {
-                    $baseKey.Close()
-                }
-                Write-Host "  [OK] Windhawk ($($mods.Count) mod settings written to HKLM)." -ForegroundColor Green
-                [void]$summary.Add("[OK] Windhawk registry settings restored for $($mods.Count) mods.")
-            } else {
-                Write-Warning "Skipping Windhawk HKLM registry restore (not running as Administrator)."
-                [void]$summary.Add("[WARN] Windhawk skipped: re-run PowerShell as Administrator with '.\install.ps1 -Only windhawk -SkipApps'.")
-            }
+            $whStageDir = Join-Path $env:TEMP ("trxsh04-wh-stage-" + [guid]::NewGuid().ToString('N'))
+            Ensure-Dir -Path $whStageDir
+            try {
+                $stagedRecords = @(Stage-WindhawkPrecompiledMods -Mods $mods -StageDir $whStageDir)
+                $whManifestPath = Join-Path $whStageDir 'manifest.json'
+                Write-Utf8NoBom -Path $whManifestPath -Content (ConvertTo-Json -InputObject $stagedRecords -Depth 10)
 
-            Write-Host "  [INFO] Install these $($mods.Count) mods in the Windhawk UI so they compile with the restored settings:" -ForegroundColor Yellow
-            foreach ($mod in $mods) {
-                Write-Host "         - $($mod.id) (v$($mod.version))" -ForegroundColor DarkGray
+                $privRes = Invoke-PrivilegedSetup -WindhawkStageDir $whStageDir -WindhawkManifestPath $whManifestPath -EverythingExe $deferredEverythingExe -IsAdmin $isAdmin
+                if (-not [string]::IsNullOrWhiteSpace($deferredEverythingExe)) {
+                    if ($privRes.everythingServiceOk) {
+                        [void]$summary.Add("[OK] Installed Everything Service for instant NTFS indexing.")
+                    } elseif ($privRes.uacDeclined) {
+                        Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'UAC was declined. Open Everything -> Tools -> Options -> General -> check Everything Service -> OK.'
+                    } else {
+                        Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'Open Everything -> Tools -> Options -> General -> check Everything Service -> OK.'
+                    }
+                    $deferredEverythingExe = ''
+                }
+
+                if ($privRes.uacDeclined) {
+                    Write-Warning "UAC prompt was declined. Windhawk mods and settings were not installed."
+                    [void]$summary.Add("[WARN] Windhawk skipped because UAC elevation was declined.")
+                    Add-NextStep -List $nextSteps -Title 'Install Windhawk mods (UAC required)' -Detail 'Re-run the installer and click Yes on the Administrator prompt (select only Windhawk).' -Command 'irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex'
+                } elseif ($privRes.windhawkFailed -eq 0 -and $privRes.windhawkInstalled -eq $mods.Count -and [string]::IsNullOrWhiteSpace($privRes.error)) {
+                    Write-Host "  [OK] Windhawk -> installed & activated $($privRes.windhawkInstalled) precompiled mods + settings" -ForegroundColor Green
+                    [void]$summary.Add("[OK] Windhawk installed & activated $($privRes.windhawkInstalled) precompiled mods + HKLM settings.")
+                    $whExe = Join-Path $env:ProgramFiles 'Windhawk\windhawk.exe'
+                    $whUiRunning = @(Get-Process -Name 'windhawk' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq [System.Diagnostics.Process]::GetCurrentProcess().SessionId }).Count -gt 0
+                    if ((Test-Path -LiteralPath $whExe) -and -not $whUiRunning) {
+                        try {
+                            Start-Process -FilePath $whExe -ArgumentList '-tray-only' | Out-Null
+                            Write-Host "  [INFO] Launched Windhawk tray process." -ForegroundColor DarkGray
+                        } catch { }
+                    }
+                } else {
+                    $errSummary = if (-not [string]::IsNullOrWhiteSpace($privRes.error)) {
+                        $privRes.error
+                    } else {
+                        ($privRes.windhawkErrors -join '; ')
+                    }
+                    Write-Warning "Windhawk installed $($privRes.windhawkInstalled)/$($mods.Count) mods. Issues: $errSummary"
+                    [void]$summary.Add("[WARN] Windhawk installed $($privRes.windhawkInstalled)/$($mods.Count) mods ($($privRes.windhawkFailed) failed).")
+                    Add-NextStep -List $nextSteps -Title 'Finish Windhawk mods' -Detail "Open the Windhawk UI and install any missing mods listed in SETUP.md ($($privRes.windhawkFailed) failed)."
+                }
+            } finally {
+                if (Test-Path -LiteralPath $whStageDir) {
+                    Remove-Item -LiteralPath $whStageDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
             }
         }
     }
@@ -2041,9 +2542,31 @@ try {
 
             $iniSrc = Join-Path $spSrcDir 'config-xpui.ini'
             $iniDst = Join-Path $spDstDir 'config-xpui.ini'
+            $preservedVer = ''
+            $preservedWith = ''
+            if (Test-Path -LiteralPath $iniDst) {
+                try {
+                    $existingIni = Read-Utf8Text -Path $iniDst
+                    if ($existingIni -match '(?ms)\[Backup\](.*?)(?=\r?\n\[|\z)') {
+                        $backupSection = $Matches[1]
+                        if ($backupSection -match '(?m)^version\s*=\s*([^\r\n]+)') {
+                            $preservedVer = $Matches[1].Trim()
+                        }
+                        if ($backupSection -match '(?m)^with\s*=\s*([^\r\n]+)') {
+                            $preservedWith = $Matches[1].Trim()
+                        }
+                    }
+                } catch { }
+            }
             if (Test-Path -LiteralPath $iniSrc) {
                 Backup-Path -TargetPath $iniDst -RelativeName 'spicetify\config-xpui.ini'
                 $renderedIni = Expand-Placeholders -Content (Read-Utf8Text -Path $iniSrc) -PythonwPath $pythonwPath
+                if (-not [string]::IsNullOrWhiteSpace($preservedVer)) {
+                    $renderedIni = [regex]::Replace($renderedIni, '(?m)^version\s*=[^\r\n]*', ('version = ' + $preservedVer.Replace('$', '$$')))
+                }
+                if (-not [string]::IsNullOrWhiteSpace($preservedWith)) {
+                    $renderedIni = [regex]::Replace($renderedIni, '(?m)^with\s*=[^\r\n]*', ('with    = ' + $preservedWith.Replace('$', '$$')))
+                }
                 Write-Utf8NoBom -Path $iniDst -Content $renderedIni
             }
 
@@ -2060,12 +2583,20 @@ try {
 
             $spicetifyExe = Find-SpicetifyExe
             $spotifyPrefs = Join-Path $AppData 'Spotify\prefs'
-            $hasSpBackup = Test-Path -LiteralPath (Join-Path $spDstDir 'Backup\xpui.spa')
-            $spArgs = if ($hasSpBackup) { @('apply') } else { @('backup', 'apply') }
+            $hasSpBackupFile = Test-Path -LiteralPath (Join-Path $spDstDir 'Backup\xpui.spa')
+            $hasBackupVersion = -not [string]::IsNullOrWhiteSpace($preservedVer)
+            if ($hasSpBackupFile -and $hasBackupVersion) {
+                $spArgs = @('apply')
+            } elseif ($hasSpBackupFile -and -not $hasBackupVersion) {
+                $spArgs = @('restore', 'backup', 'apply')
+            } else {
+                $spArgs = @('backup', 'apply')
+            }
             $spCmdLabel = "spicetify $($spArgs -join ' ')"
+            $spicetifyApplied = $false
             if ($null -ne $spicetifyExe) {
                 if (-not (Test-Path -LiteralPath $spotifyPrefs)) {
-                    [void]$summary.Add("[INFO] Open Spotify once and sign in (to create prefs), then run '$spCmdLabel'.")
+                    Add-NextStep -List $nextSteps -Title 'Apply Spicetify theme' -Detail 'Open the website version of Spotify, sign in once (creates prefs), then run:' -Command $spCmdLabel
                 } else {
                     $runApply = $All
                     if (-not $nonInteractive) {
@@ -2080,6 +2611,7 @@ try {
                             $spCode = $LASTEXITCODE
                             $ErrorActionPreference = $prev
                             if ($spCode -eq 0) {
+                                $spicetifyApplied = $true
                                 [void]$summary.Add("[OK] Executed '$spCmdLabel'.")
                             } else {
                                 [void]$summary.Add("[WARN] '$spCmdLabel' exited with code $spCode.")
@@ -2088,12 +2620,13 @@ try {
                             Write-Warning "$spCmdLabel failed: $($_.Exception.Message)"
                             [void]$summary.Add("[WARN] '$spCmdLabel' failed: $($_.Exception.Message)")
                         }
-                    } else {
-                        [void]$summary.Add("[INFO] Run '$spCmdLabel' whenever you're ready.")
+                    }
+                    if (-not $spicetifyApplied) {
+                        Add-NextStep -List $nextSteps -Title 'Apply Spicetify theme' -Detail 'When ready (with Spotify signed in), run:' -Command $spCmdLabel
                     }
                 }
             } else {
-                [void]$summary.Add("[INFO] Install Spicetify CLI, sign into Spotify (website version), then run '$spCmdLabel'.")
+                Add-NextStep -List $nextSteps -Title 'Install & apply Spicetify' -Detail 'Install Spicetify CLI, sign into the website version of Spotify once, then run:' -Command $spCmdLabel
             }
         }
     }
@@ -2181,6 +2714,10 @@ try {
             $wtDst = Join-Path $wtLocalState 'settings.json'
             Backup-Path -TargetPath $wtDst -RelativeName 'windows-terminal\settings.json'
             $renderedWt = Expand-Placeholders -Content (Read-Utf8Text -Path $wtSrc) -PythonwPath $pythonwPath
+            $resolvedPwsh = Find-PwshExe
+            $pwshTarget = if ($null -ne $resolvedPwsh) { $resolvedPwsh.Replace('\', '\\') } else { 'pwsh.exe' }
+            $storePwshPattern = '(?i)[A-Za-z]:\\\\Users\\\\[^\\\\"]+\\\\AppData\\\\Local\\\\Microsoft\\\\WindowsApps\\\\Microsoft\.PowerShell_8wekyb3d8bbwe\\\\pwsh\.exe'
+            $renderedWt = [regex]::Replace($renderedWt, $storePwshPattern, $pwshTarget.Replace('$', '$$'))
             Write-Utf8NoBom -Path $wtDst -Content $renderedWt
             Write-Host "  [OK] Windows Terminal -> $wtDst" -ForegroundColor Green
             [void]$summary.Add("[OK] Windows Terminal settings deployed to $wtDst")
@@ -2228,7 +2765,8 @@ try {
 
             if ($null -eq $zenProfile) {
                 Write-Warning "Zen Browser profile not found. Open Zen once to create a profile, then re-run the installer (select only Zen, or run '.\install.ps1 -Only zen -SkipApps')."
-                [void]$summary.Add("[INFO] Open Zen Browser once to create a profile, then re-run the installer (select only Zen, or run '.\install.ps1 -Only zen -SkipApps').")
+                [void]$summary.Add("[WARN] Zen Browser profile not found yet.")
+                Add-NextStep -List $nextSteps -Title 'Finish Zen Browser config' -Detail 'Open Zen Browser once, close it, then re-run the installer selecting only Zen Browser (downloads OFF).' -Command 'irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex'
             } else {
                 foreach ($jsonFile in @('zen-themes.json', 'customKeys.json')) {
                     $jfSrc = Join-Path $zenSrc $jsonFile
@@ -2286,7 +2824,7 @@ try {
             [void]$summary.Add("[INFO] Google Antigravity is app-only; re-run without -SkipApps to install Google.Antigravity.")
         } else {
             Write-Host "  [OK] Google Antigravity -> ready" -ForegroundColor Green
-            [void]$summary.Add("[INFO] Sign into Google Antigravity (and ensure 'agy' CLI is set up) for live YASB quota data.")
+            Add-NextStep -List $nextSteps -Title 'Sign into Google Antigravity' -Detail 'Sign in so the agy CLI works for live quota data in the YASB widget.' -Optional
         }
     }
 
@@ -2360,7 +2898,7 @@ try {
             [void]$summary.Add("[INFO] Argus is app-only; re-run without -SkipApps to install Ray-lea.Argus.")
         } else {
             Write-Host "  [OK] Argus -> ready" -ForegroundColor Green
-            [void]$summary.Add("[INFO] Optional: open Argus -> Settings -> Replace Windows Task Manager (requires Admin).")
+            Add-NextStep -List $nextSteps -Title 'Replace Windows Task Manager with Argus' -Detail 'Open Argus -> Settings -> enable Replace Windows Task Manager (requires Admin) for Ctrl+Shift+Esc.' -Optional
         }
     }
 
@@ -2374,7 +2912,7 @@ try {
             [void]$summary.Add("[INFO] ZapFast is app-only; re-run without -SkipApps to install ZapFast.")
         } else {
             Write-Host "  [OK] ZapFast -> ready" -ForegroundColor Green
-            [void]$summary.Add("[INFO] Launch ZapFast once and scan the WhatsApp QR code to link your device.")
+            Add-NextStep -List $nextSteps -Title 'Link ZapFast to WhatsApp' -Detail 'Launch ZapFast once and scan the WhatsApp QR code from your phone.' -Optional
         }
     }
 
@@ -2458,20 +2996,39 @@ try {
         if ($blockedToggles.Count -gt 0) {
             $blockedList = $blockedToggles -join ', '
             Write-Host "  [INFO] Windows protected $blockedList -- toggle off manually in Settings > Personalization > Taskbar." -ForegroundColor Yellow
-            [void]$summary.Add("[INFO] Cleared taskbar pins; Windows protected $blockedList -- toggle off manually in Settings > Personalization > Taskbar.")
+            [void]$summary.Add("[OK] Cleared taskbar pins (Windows protected: $blockedList).")
+            Add-NextStep -List $nextSteps -Title "Hide taskbar toggle(s): $blockedList" -Detail 'Windows blocks scripts from changing this -- toggle it off in Settings -> Personalization -> Taskbar.'
         } else {
             [void]$summary.Add("[OK] Cleared taskbar pins and hid Widgets, Chat, and Task View.")
         }
     }
 
+    # Check if GlazeTiler / PyQt6 / CLI tools warrant a Next Step
+    if (($selectedKeys -contains 'glazewm') -and $doInstallApps) {
+        $gtCmd = Get-Command glazetiler.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+        $gtCargo = Join-Path $UserProfile '.cargo\bin\glazetiler.exe'
+        if (($null -eq $gtCmd) -and -not (Test-Path -LiteralPath $gtCargo)) {
+            Add-NextStep -List $nextSteps -Title 'Finish installing GlazeTiler' -Detail 'Restart your terminal so Cargo is on PATH, then run (if linking fails, install MSVC C++ Build Tools):' -Command 'cargo install --git https://github.com/Dutch-Raptor/glazetiler.git'
+        }
+    }
+
+    $cliToolInstalled = @($summary | Where-Object {
+        $_ -match '^\[OK\] Installed (PowerShell 7|Oh My Posh|eza|fzf|PSFzf|Fastfetch|btop4win|GlazeTiler|JetBrainsMono Nerd Font)'
+    }).Count -gt 0
+    if ($cliToolInstalled) {
+        Add-NextStep -List $nextSteps -Title 'Restart your terminal' -Detail 'Opens a fresh shell with updated PATH, fonts, and prompt.'
+    }
+
     # ==============================================================================
-    # Summary
+    # Install Summary & What You Need To Do Next
     # ==============================================================================
+    $skipCount = @($summary | Where-Object { $_.StartsWith('[SKIP]') }).Count
     Write-Host ""
     Write-Host "========================================" -ForegroundColor Cyan
-    Write-Host "                 Summary                " -ForegroundColor Cyan
+    Write-Host "            INSTALL SUMMARY             " -ForegroundColor Cyan
     Write-Host "========================================" -ForegroundColor Cyan
     foreach ($line in $summary) {
+        if ($line.StartsWith('[SKIP]')) { continue }
         if ($line.StartsWith('[OK]')) {
             Write-Host "  $line" -ForegroundColor Green
         } elseif ($line.StartsWith('[WARN]')) {
@@ -2482,10 +3039,43 @@ try {
             Write-Host "  $line" -ForegroundColor DarkGray
         }
     }
-    if (-not $NoBackup -and (Test-Path -LiteralPath $BackupRoot)) {
-        Write-Host ""
-        Write-Host "Previous configs backed up to: $BackupRoot" -ForegroundColor DarkGray
+    if ($skipCount -gt 0) {
+        Write-Host "  [SKIP] $skipCount item(s) already installed." -ForegroundColor DarkGray
     }
+
+    Write-Host ""
+    Write-Host "========================================" -ForegroundColor Cyan
+    Write-Host "       WHAT YOU NEED TO DO NEXT         " -ForegroundColor Cyan
+    Write-Host "========================================" -ForegroundColor Cyan
+    if ($nextSteps.Count -eq 0) {
+        Write-Host "  All done! Everything is configured and ready to use." -ForegroundColor Green
+    } else {
+        $reqSteps = @($nextSteps | Where-Object { -not $_.Optional })
+        $optSteps = @($nextSteps | Where-Object { $_.Optional })
+        $stepNum = 1
+        foreach ($st in $reqSteps) {
+            Write-Host ("  {0}. {1}" -f $stepNum, $st.Title) -ForegroundColor Yellow
+            Write-Host ("     {0}" -f $st.Detail) -ForegroundColor White
+            if (-not [string]::IsNullOrWhiteSpace($st.Command)) {
+                Write-Host ("     -> {0}" -f $st.Command) -ForegroundColor Cyan
+            }
+            $stepNum++
+        }
+        foreach ($st in $optSteps) {
+            Write-Host ("  {0}. [Optional] {1}" -f $stepNum, $st.Title) -ForegroundColor Cyan
+            Write-Host ("     {0}" -f $st.Detail) -ForegroundColor Gray
+            if (-not [string]::IsNullOrWhiteSpace($st.Command)) {
+                Write-Host ("     -> {0}" -f $st.Command) -ForegroundColor Cyan
+            }
+            $stepNum++
+        }
+    }
+
+    Write-Host ""
+    if (-not $NoBackup -and (Test-Path -LiteralPath $BackupRoot)) {
+        Write-Host "Backups saved to: $BackupRoot" -ForegroundColor DarkGray
+    }
+    Write-Host "Full guide: https://github.com/TRXSH04/dotfiles/blob/main/SETUP.md" -ForegroundColor DarkGray
     Write-Host ""
 } finally {
     if (-not [string]::IsNullOrWhiteSpace($TempZip) -and (Test-Path -LiteralPath $TempZip)) {

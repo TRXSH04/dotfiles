@@ -2,20 +2,26 @@
 
 Most of the setup is already automated by `install.ps1`, including:
 - Installing selected apps, fonts, **GlazeTiler**, **Python + PyQt6**, **PSFzf**, and **ZapFast** (latest MSI from GitHub)
-- Refreshing `PATH` mid-session after winget installs (so Rustup/Python/Oh My Posh/btop work without restarting)
-- Auto-installing all 5 third-party **Flow Launcher** plugins from `Flow.Launcher.PluginsManifest`
+- Downloading all 10 precompiled **Windhawk** mods (`.wh.cpp` + `.dll`s), restoring full `HKLM` metadata/settings, and restarting the Windhawk service (via a single UAC prompt if not already running as Admin)
+- Installing the **Everything Service** automatically alongside that same UAC prompt when both Everything and Windhawk are selected
+- Refreshing `PATH` mid-session after winget installs (and re-detecting Python / `pwsh.exe` paths before deploying configs)
+- Auto-installing all 5 third-party **Flow Launcher** plugins from `Flow.Launcher.PluginsManifest` and launching Flow Launcher
 - Wiring Flow Launcher's Explorer plugin to **Everything** (`Path` & `Content` search; keeping `Index` on Windows Index) and starting Everything in the background
 - Mapping GlazeWM's `alt+x` keybind to stock `wt` automatically when custom `wtd` isn't installed
+- Preserving existing **Spicetify** `[Backup]` metadata across re-runs and installing **Marketplace** if missing
 - Creating the `Startup\YASB-AGY-Popup.lnk` shortcut for the YASB Antigravity usage popup daemon
 - Regenerating `~/.omp.ps1` for your user profile
+- Printing a tailored **WHAT YOU NEED TO DO NEXT** checklist at the end showing only what still applies to your run
 
-The items below require a quick manual click or sign-in:
+The items below are fallback references or optional manual steps:
 
 ---
 
-## 1. Windhawk (Compile the 10 Mods)
+## 1. Windhawk (Automatic — Fallback List Only)
 
-If you ran `install.ps1` as **Administrator**, all mod settings are already restored in `HKLM\SOFTWARE\Windhawk\Engine\Mods`. Open the **Windhawk UI** and click **Install** on each mod below so it compiles with your saved settings:
+`install.ps1` now automatically downloads all 10 precompiled mods from `mods.windhawk.net`, writes their full `HKLM\SOFTWARE\Windhawk\Engine\Mods` metadata and settings, and restarts the Windhawk service. You do **not** need to click through the Windhawk UI unless the UAC prompt was declined or you ran offline.
+
+Fallback mod list (if you ever need to install one manually):
 
 - [ ] `explorer-details-better-file-sizes` (v1.6)
 - [ ] `overhaulded-alt-tab` (v1.3.3)
@@ -28,7 +34,7 @@ If you ran `install.ps1` as **Administrator**, all mod settings are already rest
 - [ ] `windows-11-start-menu-styler` (v1.8)
 - [ ] `windows-11-taskbar-styler` (v1.11.2)
 
-*(If you didn't run as Admin, re-run `.\install.ps1 -Only windhawk -SkipApps` in an elevated PowerShell first.)*
+*(If UAC was declined, simply re-run the installer selecting only **Windhawk** and approve the Administrator prompt.)*
 
 ---
 
@@ -41,6 +47,7 @@ Spicetify only patches the **website `.exe`** version of Spotify (`Spotify.Spoti
    ```powershell
    spicetify backup apply
    ```
+   *(On re-runs where a backup already exists, `install.ps1` preserves `[Backup]` metadata and automatically runs `spicetify apply` — or `spicetify restore backup apply` if metadata was cleared.)*
 
 ---
 

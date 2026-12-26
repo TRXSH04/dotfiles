@@ -108,15 +108,22 @@ function Find-ZenProfileDir {
         $profileIsRel = $true
         $profileIsDefault = $false
         $defaultProfilePath = $null
+        $firstProfilePath = $null
 
         foreach ($rawLine in $iniLines) {
             $line = $rawLine.Trim()
             if ($line -match '^\[(.+)\]$') {
-                if ($profileIsDefault -and -not [string]::IsNullOrWhiteSpace($profilePath)) {
-                    $defaultProfilePath = if ($profileIsRel) {
+                if (-not [string]::IsNullOrWhiteSpace($profilePath)) {
+                    $resolvedPath = if ($profileIsRel) {
                         Join-Path $zenRoot ($profilePath -replace '/', '\')
                     } else {
                         $profilePath
+                    }
+                    if ($null -eq $firstProfilePath) {
+                        $firstProfilePath = $resolvedPath
+                    }
+                    if ($profileIsDefault -and $null -eq $defaultProfilePath) {
+                        $defaultProfilePath = $resolvedPath
                     }
                 }
                 $section = $Matches[1]
@@ -139,11 +146,17 @@ function Find-ZenProfileDir {
                 }
             }
         }
-        if ($profileIsDefault -and -not [string]::IsNullOrWhiteSpace($profilePath) -and $null -eq $defaultProfilePath) {
-            $defaultProfilePath = if ($profileIsRel) {
+        if (-not [string]::IsNullOrWhiteSpace($profilePath)) {
+            $resolvedPath = if ($profileIsRel) {
                 Join-Path $zenRoot ($profilePath -replace '/', '\')
             } else {
                 $profilePath
+            }
+            if ($null -eq $firstProfilePath) {
+                $firstProfilePath = $resolvedPath
+            }
+            if ($profileIsDefault -and $null -eq $defaultProfilePath) {
+                $defaultProfilePath = $resolvedPath
             }
         }
 
@@ -153,6 +166,9 @@ function Find-ZenProfileDir {
         if ($null -ne $defaultProfilePath -and (Test-Path -LiteralPath $defaultProfilePath)) {
             return $defaultProfilePath
         }
+        if ($null -ne $firstProfilePath -and (Test-Path -LiteralPath $firstProfilePath)) {
+            return $firstProfilePath
+        }
     }
 
     $profilesDir = Join-Path $zenRoot 'Profiles'
@@ -160,6 +176,10 @@ function Find-ZenProfileDir {
         $fallback = Get-ChildItem -LiteralPath $profilesDir -Directory -Filter '*.Default*' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($null -ne $fallback) {
             return $fallback.FullName
+        }
+        $anyProfile = Get-ChildItem -LiteralPath $profilesDir -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $anyProfile) {
+            return $anyProfile.FullName
         }
     }
     return $null
@@ -176,13 +196,18 @@ function Find-BtopConfigFile {
             return $p
         }
     }
-    $wingetPkgs = Join-Path $LocalAppData 'Microsoft\WinGet\Packages'
-    if (Test-Path -LiteralPath $wingetPkgs) {
-        $match = Get-ChildItem -LiteralPath $wingetPkgs -Directory -Filter 'aristocratos.btop4win*' -ErrorAction SilentlyContinue |
-            ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Filter 'btop.conf' -ErrorAction SilentlyContinue } |
-            Select-Object -First 1
-        if ($null -ne $match) {
-            return $match.FullName
+    $wingetRoots = @(
+        (Join-Path $LocalAppData 'Microsoft\WinGet\Packages'),
+        (Join-Path $env:ProgramFiles 'WinGet\Packages')
+    )
+    foreach ($wingetPkgs in $wingetRoots) {
+        if (-not [string]::IsNullOrWhiteSpace($wingetPkgs) -and (Test-Path -LiteralPath $wingetPkgs)) {
+            $match = Get-ChildItem -LiteralPath $wingetPkgs -Directory -Filter 'aristocratos.btop4win*' -ErrorAction SilentlyContinue |
+                ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Filter 'btop.conf' -ErrorAction SilentlyContinue } |
+                Select-Object -First 1
+            if ($null -ne $match) {
+                return $match.FullName
+            }
         }
     }
     return $null
@@ -259,10 +284,24 @@ if (Test-Path -LiteralPath $flowSrc) {
     Ensure-Dir -Path $flowSettingsDst
     Ensure-Dir -Path $flowThemesDst
 
-    # Main Settings.json
+    # Main Settings.json (sanitize PythonExecutablePath and any hardcoded user paths)
     $mainSettingsSrc = Join-Path $flowSrc 'Settings\Settings.json'
     if (Test-Path -LiteralPath $mainSettingsSrc) {
         $mainContent = Read-Utf8Text -Path $mainSettingsSrc
+        try {
+            $mainObj = $mainContent | ConvertFrom-Json
+            if ($null -ne $mainObj.PluginSettings) {
+                if ($mainObj.PluginSettings.PSObject.Properties['PythonExecutablePath']) {
+                    $mainObj.PluginSettings.PythonExecutablePath = ''
+                } else {
+                    $mainObj.PluginSettings | Add-Member -MemberType NoteProperty -Name 'PythonExecutablePath' -Value ''
+                }
+            }
+            $mainContent = $mainObj | ConvertTo-Json -Depth 20
+        } catch {
+            $mainContent = [regex]::Replace($mainContent, '"PythonExecutablePath"\s*:\s*"[^"]*"', '"PythonExecutablePath": ""')
+        }
+        $mainContent = Replace-UserPathsJson -Content $mainContent
         Write-Utf8NoBom -Path (Join-Path $flowSettingsDst 'Settings.json') -Content $mainContent
     }
 
@@ -422,7 +461,8 @@ if (Test-Path -LiteralPath $windhawkProfilePath) {
     }
 }
 
-$modsKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Windhawk\Engine\Mods')
+$hklmBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+$modsKey = $hklmBase.OpenSubKey('SOFTWARE\Windhawk\Engine\Mods')
 if ($null -ne $modsKey) {
     try {
         Ensure-Dir -Path $windhawkDst
@@ -434,10 +474,17 @@ if ($null -ne $modsKey) {
             if ($null -eq $modKey) { continue }
             try {
                 $disabledVal = $modKey.GetValue('Disabled', 0)
-                $versionVal = ''
-                if ($modVersions.ContainsKey($modId)) {
+                $versionVal = [string]$modKey.GetValue('Version', '')
+                if ([string]::IsNullOrWhiteSpace($versionVal) -and $modVersions.ContainsKey($modId)) {
                     $versionVal = $modVersions[$modId]
                 }
+                $includeVal = [string]$modKey.GetValue('Include', '')
+                $excludeVal = [string]$modKey.GetValue('Exclude', '')
+                $archVal = [string]$modKey.GetValue('Architecture', '')
+                $includeCustomVal = [string]$modKey.GetValue('IncludeCustom', '')
+                $excludeCustomVal = [string]$modKey.GetValue('ExcludeCustom', '')
+                $includeExcludeCustomOnlyVal = [int]$modKey.GetValue('IncludeExcludeCustomOnly', 0)
+                $patternsCriticalVal = [int]$modKey.GetValue('PatternsMatchCriticalSystemProcesses', 0)
 
                 $settingsList = @()
                 $settingsKey = $modKey.OpenSubKey('Settings')
@@ -466,10 +513,17 @@ if ($null -ne $modsKey) {
                 }
 
                 $exportedMods += [ordered]@{
-                    id       = [string]$modId
-                    version  = $versionVal
-                    disabled = [int]$disabledVal
-                    settings = @($settingsList)
+                    id                                   = [string]$modId
+                    version                              = $versionVal
+                    disabled                             = [int]$disabledVal
+                    include                              = $includeVal
+                    exclude                              = $excludeVal
+                    architecture                         = $archVal
+                    includeCustom                        = $includeCustomVal
+                    excludeCustom                        = $excludeCustomVal
+                    includeExcludeCustomOnly             = $includeExcludeCustomOnlyVal
+                    patternsMatchCriticalSystemProcesses = $patternsCriticalVal
+                    settings                             = @($settingsList)
                 }
             } finally {
                 $modKey.Close()
@@ -481,8 +535,10 @@ if ($null -ne $modsKey) {
         Write-Host "  [OK] Windhawk ($($exportedMods.Count) mods) -> windhawk\mods.json" -ForegroundColor Green
     } finally {
         $modsKey.Close()
+        $hklmBase.Close()
     }
 } else {
+    $hklmBase.Close()
     Write-Warning 'Windhawk registry key HKLM:\SOFTWARE\Windhawk\Engine\Mods not found.'
 }
 
