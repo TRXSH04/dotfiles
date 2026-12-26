@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Interactive installer for TRXSH04 Windows dotfiles.
 .DESCRIPTION
@@ -90,7 +90,47 @@ function Detect-PythonwPath {
     if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
         return ($cmd.Source -replace '\\', '/')
     }
+    $localPy = Join-Path $env:LOCALAPPDATA 'Python\bin\pythonw.exe'
+    if (Test-Path -LiteralPath $localPy) {
+        return ($localPy -replace '\\', '/')
+    }
     return "$UserProfileSlash/AppData/Local/Python/bin/pythonw.exe"
+}
+
+function Find-SpicetifyExe {
+    $cmd = Get-Command spicetify -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        return $cmd.Source
+    }
+    $fallback = Join-Path $env:LOCALAPPDATA 'spicetify\spicetify.exe'
+    if (Test-Path -LiteralPath $fallback) {
+        return $fallback
+    }
+    return $null
+}
+
+function Test-PyQt6Installed {
+    $pyCmd = Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $pyCmd) {
+        $pyFallback = Join-Path $env:LOCALAPPDATA 'Python\bin\python.exe'
+        if (Test-Path -LiteralPath $pyFallback) {
+            $pyExe = $pyFallback
+        } else {
+            return $false
+        }
+    } else {
+        $pyExe = $pyCmd.Source
+    }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $pyExe -c 'import PyQt6' 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prev
+    }
 }
 
 function Expand-Placeholders {
@@ -160,7 +200,7 @@ function Install-WingetPackage {
 
 function Install-SpicetifyCli {
     param([System.Collections.ArrayList]$Summary)
-    if (Get-Command spicetify -ErrorAction SilentlyContinue) {
+    if ($null -ne (Find-SpicetifyExe)) {
         Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
         [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
         return
@@ -342,6 +382,20 @@ try {
             Install-WingetPackage -Id 'RamenSoftware.Windhawk' -Label 'Windhawk' -Summary $summary
         }
         if ($selectedKeys -contains 'spicetify') {
+            $storeSpotify = Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue
+            if ($null -ne $storeSpotify) {
+                Write-Warning "Microsoft Store version of Spotify detected (SpotifyAB.SpotifyMusic). Spicetify does NOT support the Store version — please uninstall it and use the website version."
+                [void]$summary.Add("[WARN] Microsoft Store Spotify detected; uninstall it so Spicetify can patch the website version.")
+            }
+
+            $spotifyExe = Join-Path $AppData 'Spotify\Spotify.exe'
+            if (-not (Test-Path -LiteralPath $spotifyExe)) {
+                Install-WingetPackage -Id 'Spotify.Spotify' -Label 'Spotify (Website .exe)' -Summary $summary
+            } else {
+                Write-Host "  [SKIP] Spotify (Website .exe) is already installed." -ForegroundColor DarkGray
+                [void]$summary.Add("[SKIP] Spotify (Website .exe) already installed.")
+            }
+
             Install-SpicetifyCli -Summary $summary
         }
 
@@ -405,6 +459,9 @@ try {
             Write-Host "  [OK] YASB -> $yasbDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] YASB config, styles, assets, and agy scripts deployed to $yasbDstDir")
             [void]$summary.Add("[INFO] YASB agy_usage widget uses pythonw: $pythonwPath (requires 'agy' CLI for live quota data).")
+            if (-not (Test-PyQt6Installed)) {
+                [void]$summary.Add("[INFO] Install Python + 'pip install PyQt6' for the YASB Antigravity usage popup.")
+            }
         }
     }
 
@@ -413,6 +470,19 @@ try {
         $flowSrcDir = Join-Path $RepoRoot 'flow-launcher'
         $flowDstDir = Join-Path $AppData 'FlowLauncher'
         if (Test-Path -LiteralPath $flowSrcDir) {
+            $flowExePath = $null
+            $flowProcs = @(Get-Process -Name 'Flow.Launcher' -ErrorAction SilentlyContinue)
+            if ($flowProcs.Count -gt 0) {
+                try {
+                    $flowExePath = $flowProcs[0].Path
+                } catch {
+                    $flowExePath = $null
+                }
+                Write-Host "  [INFO] Stopping running Flow Launcher before writing configs..." -ForegroundColor DarkGray
+                $flowProcs | Stop-Process -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 500
+            }
+
             $dstSettings = Join-Path $flowDstDir 'Settings'
             $dstThemes = Join-Path $flowDstDir 'Themes'
             Ensure-Dir -Path $dstSettings
@@ -442,6 +512,11 @@ try {
                     Ensure-Dir -Path $targetPDir
                     Copy-Item -Path (Join-Path $pDir.FullName '*') -Destination $targetPDir -Recurse -Force
                 }
+            }
+
+            if ($null -ne $flowExePath -and (Test-Path -LiteralPath $flowExePath)) {
+                Start-Process -FilePath $flowExePath | Out-Null
+                Write-Host "  [INFO] Restarted Flow Launcher." -ForegroundColor DarkGray
             }
 
             Write-Host "  [OK] Flow Launcher -> $flowDstDir" -ForegroundColor Green
@@ -549,25 +624,39 @@ try {
             Write-Host "  [OK] Spicetify -> $spDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] Spicetify config-xpui.ini and Hazy theme deployed to $spDstDir")
 
-            if (Get-Command spicetify -ErrorAction SilentlyContinue) {
-                $runApply = $All
-                if (-not $nonInteractive) {
-                    $ans = Read-Host "  Run 'spicetify backup apply' now? (y/N)"
-                    $runApply = ($ans.Trim().ToLowerInvariant() -eq 'y')
-                }
-                if ($runApply) {
-                    try {
-                        spicetify backup apply
-                        [void]$summary.Add("[OK] Executed 'spicetify backup apply'.")
-                    } catch {
-                        Write-Warning "spicetify backup apply failed: $($_.Exception.Message)"
-                        [void]$summary.Add("[WARN] 'spicetify backup apply' failed: $($_.Exception.Message)")
-                    }
+            $spicetifyExe = Find-SpicetifyExe
+            $spotifyPrefs = Join-Path $AppData 'Spotify\prefs'
+            if ($null -ne $spicetifyExe) {
+                if (-not (Test-Path -LiteralPath $spotifyPrefs)) {
+                    [void]$summary.Add("[INFO] Open Spotify once and sign in (to create prefs), then run 'spicetify backup apply'.")
                 } else {
-                    [void]$summary.Add("[INFO] Run 'spicetify backup apply' when Spotify is installed.")
+                    $runApply = $All
+                    if (-not $nonInteractive) {
+                        $ans = Read-Host "  Run 'spicetify backup apply' now? (y/N)"
+                        $runApply = ($ans.Trim().ToLowerInvariant() -eq 'y')
+                    }
+                    if ($runApply) {
+                        try {
+                            $prev = $ErrorActionPreference
+                            $ErrorActionPreference = 'Continue'
+                            & $spicetifyExe backup apply
+                            $spCode = $LASTEXITCODE
+                            $ErrorActionPreference = $prev
+                            if ($spCode -eq 0) {
+                                [void]$summary.Add("[OK] Executed 'spicetify backup apply'.")
+                            } else {
+                                [void]$summary.Add("[WARN] 'spicetify backup apply' exited with code $spCode.")
+                            }
+                        } catch {
+                            Write-Warning "spicetify backup apply failed: $($_.Exception.Message)"
+                            [void]$summary.Add("[WARN] 'spicetify backup apply' failed: $($_.Exception.Message)")
+                        }
+                    } else {
+                        [void]$summary.Add("[INFO] Run 'spicetify backup apply' whenever you're ready.")
+                    }
                 }
             } else {
-                [void]$summary.Add("[INFO] Install Spicetify CLI, then run 'spicetify backup apply'.")
+                [void]$summary.Add("[INFO] Install Spicetify CLI, sign into Spotify (website version), then run 'spicetify backup apply'.")
             }
         }
     }

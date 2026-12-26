@@ -333,6 +333,8 @@ if (Test-Path -LiteralPath $spicetifySrc) {
     if (Test-Path -LiteralPath $iniSrc) {
         $iniContent = Read-Utf8Text -Path $iniSrc
         $iniContent = Replace-AppDataPaths -Content $iniContent
+        $iniContent = [regex]::Replace($iniContent, '(?m)^version\s*=.*$', 'version = ')
+        $iniContent = [regex]::Replace($iniContent, '(?m)^with\s*=.*$', 'with    = ')
         Write-Utf8NoBom -Path (Join-Path $spicetifyDst 'config-xpui.ini') -Content $iniContent
     }
 

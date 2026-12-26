@@ -1,83 +1,50 @@
-# Windows Dotfiles (`TRXSH04/dotfiles`)
+# Windows Dotfiles
 
-Personal Windows desktop rice configuration with an interactive one-command installer and a re-sync exporter.
+My Windows desktop setup with an interactive one-command installer.
 
-## Quick Start
+## Install
 
-Run this in PowerShell on any Windows 10/11 machine (run as **Administrator** if you also want to restore Windhawk registry settings):
+Run in PowerShell *(as **Administrator** if restoring Windhawk)*:
 
 ```powershell
 irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 ```
 
-Or clone locally and run:
+## Included
+
+- **GlazeWM** — `glazewm/config.yaml`
+- **YASB** — `yasb/` (config, styles, custom Antigravity usage widget)
+- **Flow Launcher** — `flow-launcher/` (settings, `tb.xaml` theme, plugin list)
+- **Windhawk** — `windhawk/mods.json` (10 mods + settings)
+- **Spicetify** — `spicetify/` (`config-xpui.ini`, `Hazy` theme)
+- **Wallpapers** — `wallpapers/` (34 images)
+
+<details>
+<summary>CLI Flags</summary>
 
 ```powershell
-git clone https://github.com/TRXSH04/dotfiles.git "$env:USERPROFILE\dotfiles"
-cd "$env:USERPROFILE\dotfiles"
-.\install.ps1
-```
-
-## What's Included
-
-| Component | Repository Path | Target Path | Notes |
-| --- | --- | --- | --- |
-| **GlazeWM** | `glazewm/` | `~\.glzr\glazewm\config.yaml` | Tiling window manager config (`{{USERPROFILE_SLASH}}` & `{{PYTHONW_PATH}}` templated) |
-| **YASB** | `yasb/` | `~\.config\yasb\` | Top bar config, styles, assets, and custom Antigravity usage widget (`agy_usage.py`, `agy_popup.py`, `agy_toggle.py`) |
-| **Flow Launcher** | `flow-launcher/` | `%APPDATA%\FlowLauncher\` | `Settings.json`, custom `tb.xaml` theme, sanitized plugin configs, and `plugins.json` manifest |
-| **Windhawk** | `windhawk/mods.json` | `HKLM:\SOFTWARE\Windhawk\Engine\Mods\` | 10 active mods with exported `DWord`/`String` registry settings |
-| **Spicetify** | `spicetify/` | `%APPDATA%\spicetify\` | `config-xpui.ini` (`{{APPDATA}}` templated) + `Hazy` theme |
-| **Wallpapers** | `wallpapers/` | `~\Wallpapers\` | 34 curated desktop wallpapers |
-
-> **Security:** API keys, personal todos, search/command histories, runtime caches, logs, and `.bak` files are intentionally excluded and gitignored (e.g. `Flow.GeminiActions`, `AI Assistant for Gemini`, `Flow.Launcher.Plugin.Todos`, `History.json`, `agy_*_cache.json`).
-
-## Interactive Menu & CLI Flags
-
-Running `.\install.ps1` with no flags opens a numbered checklist where you can toggle any of the 6 components plus optional app/font installation (`winget`, Spicetify CLI + Marketplace, `JetBrainsMono Nerd Font`).
-
-Non-interactive flags:
-
-```powershell
-# Install apps + apply all 6 components without prompting
-.\install.ps1 -All
-
-# Apply only specific components and skip app installation
+.\install.ps1 -All                        # install apps + all configs
 .\install.ps1 -Only glazewm,yasb -SkipApps
-
-# Apply Windhawk registry settings (run PowerShell as Administrator)
-.\install.ps1 -Only windhawk -SkipApps
-
-# Skip creating a backup in ~\.dotfiles-backup\<timestamp>\
+.\install.ps1 -Only windhawk -SkipApps    # run as Administrator
 .\install.ps1 -All -NoBackup
 ```
+</details>
 
-## Post-Install Notes
+<details>
+<summary>Post-Install Notes</summary>
 
-- **Windhawk:** Writing to `HKLM:\SOFTWARE\Windhawk\Engine\Mods` requires an **Administrator** PowerShell prompt. After restoring the settings, install the 10 listed mods inside the Windhawk UI so Windhawk compiles them with your saved configuration.
-- **Flow Launcher plugins:** Open Flow Launcher and run `pm install <PluginName>` for each entry printed from `flow-launcher/plugins.json`.
-- **GlazeWM optional tool:** The `startup_commands` entry launches `glazetiler` if installed (via `cargo`).
-- **YASB Antigravity widget:** Uses your detected `pythonw.exe` path (substituted into `{{PYTHONW_PATH}}`) and reads live quota via the `agy` CLI (`agy usage --json`).
-- **Spicetify:** Run `spicetify backup apply` once Spotify is installed and signed in.
+- **Windhawk:** Install the 10 listed mods in the Windhawk UI so they compile with the restored settings.
+- **Spicetify:** Uses the official Spotify **website `.exe`** (`Spotify.Spotify`), not the Microsoft Store app. Sign into Spotify once, then run `spicetify backup apply`.
+- **Flow Launcher:** Run `pm install <Name>` for each plugin printed from `flow-launcher/plugins.json`.
+- **Optional:** `glazetiler` (cargo) for GlazeWM startup; `python` + `pip install PyQt6` + `agy` CLI for the YASB Antigravity widget.
+</details>
 
-## Re-Syncing Local Changes
-
-To export your latest live configs and automatically commit + push **only if something changed** (logged to gitignored `sync.log`):
-
-```powershell
-cd "$env:USERPROFILE\dotfiles"
-.\sync.ps1
-
-# Or with a custom commit message:
-.\sync.ps1 -Message "Update GlazeWM keybinds"
-```
-
-If you prefer to review diffs manually before committing:
+<details>
+<summary>Syncing Changes</summary>
 
 ```powershell
-cd "$env:USERPROFILE\dotfiles"
-.\export.ps1
-git status
-git add -A
-git commit -m "Sync latest dotfiles"
-git push
+.\sync.ps1                        # export + commit + push only if changed
+.\sync.ps1 -Message "Your note"   # custom commit message
 ```
+*(Or run `sync-dots` from anywhere in PowerShell.)*
+</details>
