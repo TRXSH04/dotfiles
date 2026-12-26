@@ -49,6 +49,19 @@ function Write-SyncLog {
     [System.IO.File]::WriteAllLines($LogPath, $trimmed.ToArray(), $Utf8NoBom)
 }
 
+function Invoke-Git {
+    param([Parameter(Mandatory = $true)][string[]]$GitArgs)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = @(& git -C $RepoRoot @GitArgs 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    return [PSCustomObject]@{ ExitCode = $code; Output = $output }
+}
+
 try {
     $exportScript = Join-Path $RepoRoot 'export.ps1'
     if (-not (Test-Path -LiteralPath $exportScript)) {
@@ -57,24 +70,25 @@ try {
 
     & $exportScript
 
-    $status = @(git -C $RepoRoot status --porcelain 2>&1)
-    if ($LASTEXITCODE -ne 0) {
-        throw "git status failed (exit $LASTEXITCODE): $($status -join ' ')"
+    $statusRes = Invoke-Git -GitArgs @('status', '--porcelain')
+    if ($statusRes.ExitCode -ne 0) {
+        throw "git status failed (exit $($statusRes.ExitCode)): $($statusRes.Output -join ' ')"
     }
 
-    $changes = @($status | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $changes = @($statusRes.Output | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($changes.Count -eq 0) {
         Write-SyncLog 'No config changes detected.'
         Write-Host 'No config changes detected.' -ForegroundColor DarkGray
         exit 0
     }
 
-    $addOut = git -C $RepoRoot add -A 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "git add failed (exit $LASTEXITCODE): $($addOut -join ' ')"
+    $addRes = Invoke-Git -GitArgs @('add', '-A')
+    if ($addRes.ExitCode -ne 0) {
+        throw "git add failed (exit $($addRes.ExitCode)): $($addRes.Output -join ' ')"
     }
 
-    $staged = @(git -C $RepoRoot status --porcelain 2>&1 | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $stagedRes = Invoke-Git -GitArgs @('status', '--porcelain')
+    $staged = @($stagedRes.Output | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $fileCount = $staged.Count
 
     $commitMsg = if ([string]::IsNullOrWhiteSpace($Message)) {
@@ -83,17 +97,18 @@ try {
         $Message
     }
 
-    $commitOut = git -C $RepoRoot commit -m $commitMsg 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "git commit failed (exit $LASTEXITCODE): $($commitOut -join ' ')"
+    $commitRes = Invoke-Git -GitArgs @('commit', '-m', $commitMsg)
+    if ($commitRes.ExitCode -ne 0) {
+        throw "git commit failed (exit $($commitRes.ExitCode)): $($commitRes.Output -join ' ')"
     }
 
-    $pushOut = git -C $RepoRoot push 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "git push failed (exit $LASTEXITCODE): $($pushOut -join ' ')"
+    $pushRes = Invoke-Git -GitArgs @('push')
+    if ($pushRes.ExitCode -ne 0) {
+        throw "git push failed (exit $($pushRes.ExitCode)): $($pushRes.Output -join ' ')"
     }
 
-    $shortSha = (git -C $RepoRoot rev-parse --short HEAD 2>&1).Trim()
+    $revRes = Invoke-Git -GitArgs @('rev-parse', '--short', 'HEAD')
+    $shortSha = ($revRes.Output -join '').Trim()
     $logMsg = "Synced $fileCount file(s) -> commit $shortSha."
     Write-SyncLog $logMsg
     Write-Host $logMsg -ForegroundColor Green
