@@ -208,8 +208,12 @@ function Find-PwshExe {
 function Find-ZenExe {
     $candidates = @(
         (Join-Path $env:ProgramFiles 'Zen Browser\zen.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Zen Browser\zen.exe')
+        (Join-Path $env:LOCALAPPDATA 'Zen Browser\zen.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Zen Browser\zen.exe')
     )
+    if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
+        $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Zen Browser\zen.exe')
+    }
     foreach ($p in $candidates) {
         if (-not [string]::IsNullOrWhiteSpace($p) -and (Test-Path -LiteralPath $p)) {
             return $p
@@ -233,15 +237,22 @@ function Find-ZenProfileDir {
         $profileIsRel = $true
         $profileIsDefault = $false
         $defaultProfilePath = $null
+        $firstProfilePath = $null
 
         foreach ($rawLine in $iniLines) {
             $line = $rawLine.Trim()
             if ($line -match '^\[(.+)\]$') {
-                if ($profileIsDefault -and -not [string]::IsNullOrWhiteSpace($profilePath)) {
-                    $defaultProfilePath = if ($profileIsRel) {
+                if (-not [string]::IsNullOrWhiteSpace($profilePath)) {
+                    $resolvedPath = if ($profileIsRel) {
                         Join-Path $zenRoot ($profilePath -replace '/', '\')
                     } else {
                         $profilePath
+                    }
+                    if ($null -eq $firstProfilePath) {
+                        $firstProfilePath = $resolvedPath
+                    }
+                    if ($profileIsDefault -and $null -eq $defaultProfilePath) {
+                        $defaultProfilePath = $resolvedPath
                     }
                 }
                 $section = $Matches[1]
@@ -264,11 +275,17 @@ function Find-ZenProfileDir {
                 }
             }
         }
-        if ($profileIsDefault -and -not [string]::IsNullOrWhiteSpace($profilePath) -and $null -eq $defaultProfilePath) {
-            $defaultProfilePath = if ($profileIsRel) {
+        if (-not [string]::IsNullOrWhiteSpace($profilePath)) {
+            $resolvedPath = if ($profileIsRel) {
                 Join-Path $zenRoot ($profilePath -replace '/', '\')
             } else {
                 $profilePath
+            }
+            if ($null -eq $firstProfilePath) {
+                $firstProfilePath = $resolvedPath
+            }
+            if ($profileIsDefault -and $null -eq $defaultProfilePath) {
+                $defaultProfilePath = $resolvedPath
             }
         }
 
@@ -278,6 +295,9 @@ function Find-ZenProfileDir {
         if ($null -ne $defaultProfilePath -and (Test-Path -LiteralPath $defaultProfilePath)) {
             return $defaultProfilePath
         }
+        if ($null -ne $firstProfilePath -and (Test-Path -LiteralPath $firstProfilePath)) {
+            return $firstProfilePath
+        }
     }
 
     $profilesDir = Join-Path $zenRoot 'Profiles'
@@ -285,6 +305,10 @@ function Find-ZenProfileDir {
         $fallback = Get-ChildItem -LiteralPath $profilesDir -Directory -Filter '*.Default*' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($null -ne $fallback) {
             return $fallback.FullName
+        }
+        $anyProfile = Get-ChildItem -LiteralPath $profilesDir -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $anyProfile) {
+            return $anyProfile.FullName
         }
     }
     return $null
@@ -2036,37 +2060,40 @@ try {
 
             $spicetifyExe = Find-SpicetifyExe
             $spotifyPrefs = Join-Path $AppData 'Spotify\prefs'
+            $hasSpBackup = Test-Path -LiteralPath (Join-Path $spDstDir 'Backup\xpui.spa')
+            $spArgs = if ($hasSpBackup) { @('apply') } else { @('backup', 'apply') }
+            $spCmdLabel = "spicetify $($spArgs -join ' ')"
             if ($null -ne $spicetifyExe) {
                 if (-not (Test-Path -LiteralPath $spotifyPrefs)) {
-                    [void]$summary.Add("[INFO] Open Spotify once and sign in (to create prefs), then run 'spicetify backup apply'.")
+                    [void]$summary.Add("[INFO] Open Spotify once and sign in (to create prefs), then run '$spCmdLabel'.")
                 } else {
                     $runApply = $All
                     if (-not $nonInteractive) {
-                        $ans = Read-Host "  Run 'spicetify backup apply' now? (y/N)"
+                        $ans = Read-Host "  Run '$spCmdLabel' now? (y/N)"
                         $runApply = ($ans.Trim().ToLowerInvariant() -eq 'y')
                     }
                     if ($runApply) {
                         try {
                             $prev = $ErrorActionPreference
                             $ErrorActionPreference = 'Continue'
-                            & $spicetifyExe backup apply
+                            & $spicetifyExe @spArgs
                             $spCode = $LASTEXITCODE
                             $ErrorActionPreference = $prev
                             if ($spCode -eq 0) {
-                                [void]$summary.Add("[OK] Executed 'spicetify backup apply'.")
+                                [void]$summary.Add("[OK] Executed '$spCmdLabel'.")
                             } else {
-                                [void]$summary.Add("[WARN] 'spicetify backup apply' exited with code $spCode.")
+                                [void]$summary.Add("[WARN] '$spCmdLabel' exited with code $spCode.")
                             }
                         } catch {
-                            Write-Warning "spicetify backup apply failed: $($_.Exception.Message)"
-                            [void]$summary.Add("[WARN] 'spicetify backup apply' failed: $($_.Exception.Message)")
+                            Write-Warning "$spCmdLabel failed: $($_.Exception.Message)"
+                            [void]$summary.Add("[WARN] '$spCmdLabel' failed: $($_.Exception.Message)")
                         }
                     } else {
-                        [void]$summary.Add("[INFO] Run 'spicetify backup apply' whenever you're ready.")
+                        [void]$summary.Add("[INFO] Run '$spCmdLabel' whenever you're ready.")
                     }
                 }
             } else {
-                [void]$summary.Add("[INFO] Install Spicetify CLI, sign into Spotify (website version), then run 'spicetify backup apply'.")
+                [void]$summary.Add("[INFO] Install Spicetify CLI, sign into Spotify (website version), then run '$spCmdLabel'.")
             }
         }
     }
@@ -2185,21 +2212,23 @@ try {
             if ($null -eq $zenProfile) {
                 $zenExe = Find-ZenExe
                 if ($null -ne $zenExe) {
-                    $prev = $ErrorActionPreference
-                    $ErrorActionPreference = 'Continue'
                     try {
-                        & $zenExe -CreateProfile 'Default User' 2>$null | Out-Null
-                    } finally {
-                        $ErrorActionPreference = $prev
-                    }
+                        $p = Start-Process -FilePath $zenExe -ArgumentList @('-headless', '-CreateProfile', '"Default User"') -PassThru -ErrorAction Stop
+                        if ($null -ne $p) {
+                            $exited = $p.WaitForExit(8000)
+                            if (-not $exited -and -not $p.HasExited) {
+                                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                            }
+                        }
+                    } catch { }
                     Start-Sleep -Milliseconds 500
                     $zenProfile = Find-ZenProfileDir
                 }
             }
 
             if ($null -eq $zenProfile) {
-                Write-Warning "Zen Browser profile not found. Open Zen once, then run '.\install.ps1 -Only zen -SkipApps'."
-                [void]$summary.Add("[INFO] Open Zen Browser once to create a profile, then re-run '.\install.ps1 -Only zen -SkipApps'.")
+                Write-Warning "Zen Browser profile not found. Open Zen once to create a profile, then re-run the installer (select only Zen, or run '.\install.ps1 -Only zen -SkipApps')."
+                [void]$summary.Add("[INFO] Open Zen Browser once to create a profile, then re-run the installer (select only Zen, or run '.\install.ps1 -Only zen -SkipApps').")
             } else {
                 foreach ($jsonFile in @('zen-themes.json', 'customKeys.json')) {
                     $jfSrc = Join-Path $zenSrc $jsonFile
@@ -2380,19 +2409,42 @@ try {
         }
 
         $taskbandPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
-        if (-not (Test-Path -LiteralPath $taskbandPath)) {
-            New-Item -Path $taskbandPath -Force | Out-Null
-        }
-        Set-ItemProperty -Path $taskbandPath -Name 'Favorites' -Value ([byte[]](0xFF)) -Type Binary
-        if ($null -ne (Get-ItemProperty -Path $taskbandPath -Name 'FavoritesResolve' -ErrorAction SilentlyContinue)) {
-            Remove-ItemProperty -Path $taskbandPath -Name 'FavoritesResolve' -ErrorAction SilentlyContinue
+        try {
+            if (-not (Test-Path -LiteralPath $taskbandPath)) {
+                New-Item -Path $taskbandPath -Force -ErrorAction Stop | Out-Null
+            }
+            Set-ItemProperty -Path $taskbandPath -Name 'Favorites' -Value ([byte[]](0xFF)) -Type Binary -ErrorAction Stop
+            if ($null -ne (Get-ItemProperty -Path $taskbandPath -Name 'FavoritesResolve' -ErrorAction SilentlyContinue)) {
+                Remove-ItemProperty -Path $taskbandPath -Name 'FavoritesResolve' -ErrorAction Stop
+            }
+        } catch {
+            Write-Warning "Could not update Taskband registry values: $($_.Exception.Message)"
+            [void]$summary.Add("[WARN] Could not clear Taskband registry values: $($_.Exception.Message)")
         }
 
         $advPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+        $blockedToggles = New-Object System.Collections.Generic.List[string]
         if (Test-Path -LiteralPath $advPath) {
-            Set-ItemProperty -Path $advPath -Name 'TaskbarDa' -Value 0 -Type DWord
-            Set-ItemProperty -Path $advPath -Name 'TaskbarMn' -Value 0 -Type DWord
-            Set-ItemProperty -Path $advPath -Name 'ShowTaskViewButton' -Value 0 -Type DWord
+            $advToggles = @(
+                @{ Name = 'TaskbarDa'; Label = 'Widgets' },
+                @{ Name = 'TaskbarMn'; Label = 'Chat' },
+                @{ Name = 'ShowTaskViewButton'; Label = 'Task View' }
+            )
+            foreach ($item in $advToggles) {
+                try {
+                    $curVal = $null
+                    $currentProp = Get-ItemProperty -Path $advPath -Name $item.Name -ErrorAction SilentlyContinue
+                    if ($null -ne $currentProp) {
+                        $curVal = $currentProp.($item.Name)
+                    }
+                    if ($null -ne $curVal -and $curVal -eq 0) {
+                        continue
+                    }
+                    Set-ItemProperty -Path $advPath -Name $item.Name -Value 0 -Type DWord -ErrorAction Stop
+                } catch {
+                    [void]$blockedToggles.Add("$($item.Name) ($($item.Label))")
+                }
+            }
         }
 
         Write-Host "  [INFO] Restarting Explorer to refresh taskbar..." -ForegroundColor DarkGray
@@ -2403,7 +2455,13 @@ try {
         }
 
         Write-Host "  [OK] Clean Taskbar -> unpinned taskbar apps & restarted Explorer" -ForegroundColor Green
-        [void]$summary.Add("[OK] Cleared taskbar pins and hid Widgets, Chat, and Task View.")
+        if ($blockedToggles.Count -gt 0) {
+            $blockedList = $blockedToggles -join ', '
+            Write-Host "  [INFO] Windows protected $blockedList -- toggle off manually in Settings > Personalization > Taskbar." -ForegroundColor Yellow
+            [void]$summary.Add("[INFO] Cleared taskbar pins; Windows protected $blockedList -- toggle off manually in Settings > Personalization > Taskbar.")
+        } else {
+            [void]$summary.Add("[OK] Cleared taskbar pins and hid Widgets, Chat, and Task View.")
+        }
     }
 
     # ==============================================================================
