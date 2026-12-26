@@ -10,14 +10,15 @@
     Flow Launcher's Path & Content search), Flow Launcher, PowerShell 7 + Oh My Posh,
     Windows Terminal, Fastfetch (Pond butterfly), btop (terminal theme), Windhawk
     mod settings, Spicetify, Wallpapers, optional Zen Browser (customizations only -
-    no pins, tabs, or personal data), and optional Google Antigravity (app install only)
+    no pins, tabs, or personal data), optional Google Antigravity, optional Argus
+    (Task Manager), and optional ZapFast (WhatsApp)
     with automatic path templating for the current Windows user.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 .PARAMETER All
-    Non-interactive mode: select all 13 components (and install apps unless -SkipApps is set).
+    Non-interactive mode: select all 15 components (and install apps unless -SkipApps is set).
 .PARAMETER Only
     Non-interactive mode: install only the specified components
-    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, fastfetch, btop, windhawk, spicetify, wallpapers, zen, antigravity).
+    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, fastfetch, btop, windhawk, spicetify, wallpapers, zen, antigravity, argus, zapfast).
 .PARAMETER InstallApps
     Enable installing missing apps and fonts.
 .PARAMETER SkipApps
@@ -44,7 +45,7 @@ $UserProfileSlash = $UserProfile -replace '\\', '/'
 $AppData = $env:APPDATA.TrimEnd('\')
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $BackupRoot = Join-Path $UserProfile ".dotfiles-backup\$Timestamp"
-$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'fastfetch', 'btop', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity')
+$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'fastfetch', 'btop', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity', 'argus', 'zapfast')
 
 function Write-Utf8NoBom {
     param(
@@ -649,6 +650,31 @@ function Test-WingetPackageInstalled {
     return ($LASTEXITCODE -eq 0 -and ($output -join "`n") -match [regex]::Escape($Id))
 }
 
+function Refresh-SessionPath {
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $parts = New-Object System.Collections.Generic.List[string]
+    $rawSources = @(
+        [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+        [Environment]::GetEnvironmentVariable('Path', 'User'),
+        $env:PATH,
+        (Join-Path $UserProfile '.cargo\bin'),
+        (Join-Path $env:LOCALAPPDATA 'Python\bin'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\oh-my-posh\bin'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps')
+    )
+    foreach ($src in $rawSources) {
+        if ([string]::IsNullOrWhiteSpace($src)) { continue }
+        foreach ($entry in ($src -split ';')) {
+            $trimmed = $entry.Trim().TrimEnd('\')
+            if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
+            if ($seen.Add($trimmed)) {
+                [void]$parts.Add($trimmed)
+            }
+        }
+    }
+    $env:PATH = $parts -join ';'
+}
+
 function Install-WingetPackage {
     param(
         [Parameter(Mandatory = $true)][string]$Id,
@@ -667,11 +693,136 @@ function Install-WingetPackage {
     Write-Host "  [INSTALL] Installing $Label ($Id)..." -ForegroundColor Cyan
     winget install --id $Id -e --accept-source-agreements --accept-package-agreements
     if ($LASTEXITCODE -eq 0) {
+        Refresh-SessionPath
         [void]$Summary.Add("[OK] Installed $Label ($Id).")
     } else {
         Write-Warning "Failed to install $Label ($Id) (exit code $LASTEXITCODE)."
         [void]$Summary.Add("[WARN] Failed to install $Label ($Id) (exit code $LASTEXITCODE).")
     }
+}
+
+function Install-ZapFast {
+    param([System.Collections.ArrayList]$Summary)
+    $localDir = Join-Path $env:LOCALAPPDATA 'Programs\ZapFast'
+    $cmd = Get-Command zapfast.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ((Test-Path -LiteralPath $localDir) -or ($null -ne $cmd)) {
+        Write-Host "  [SKIP] ZapFast is already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] ZapFast already installed.")
+        return
+    }
+
+    Write-Host "  [INSTALL] Downloading latest ZapFast MSI from GitHub..." -ForegroundColor Cyan
+    $msiPath = $null
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/crmne/zapfast/releases/latest' -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+        $archPattern = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { '*aarch64-pc-windows-msvc.msi' } else { '*x86_64-pc-windows-msvc.msi' }
+        $asset = @($rel.assets | Where-Object { $_.name -like $archPattern }) | Select-Object -First 1
+        if ($null -eq $asset) {
+            throw "No matching Windows MSI asset found ($archPattern) in release $($rel.tag_name)."
+        }
+        $msiPath = Join-Path $env:TEMP $asset.name
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $msiPath -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+        Write-Host "  [INSTALL] Running ZapFast installer ($($rel.tag_name))..." -ForegroundColor Cyan
+        $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('"' + $msiPath + '"'), '/passive', '/norestart') -Wait -PassThru
+        if ($proc.ExitCode -eq 0 -or $proc.ExitCode -eq 3010) {
+            Refresh-SessionPath
+            [void]$Summary.Add("[OK] Installed ZapFast $($rel.tag_name).")
+        } else {
+            Write-Warning "ZapFast MSI exited with code $($proc.ExitCode)."
+            [void]$Summary.Add("[WARN] ZapFast MSI exited with code $($proc.ExitCode).")
+        }
+    } catch {
+        Write-Warning "ZapFast installation failed: $($_.Exception.Message)"
+        [void]$Summary.Add("[WARN] ZapFast install failed: $($_.Exception.Message)")
+    } finally {
+        if (-not [string]::IsNullOrWhiteSpace($msiPath) -and (Test-Path -LiteralPath $msiPath)) {
+            Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Install-FlowLauncherPlugins {
+    param(
+        [Parameter(Mandatory = $true)][string]$PluginsManifestPath,
+        [Parameter(Mandatory = $true)][string]$FlowDstDir,
+        [System.Collections.ArrayList]$Summary
+    )
+    if (-not (Test-Path -LiteralPath $PluginsManifestPath)) { return @() }
+    $plugins = (Read-Utf8Text -Path $PluginsManifestPath) | ConvertFrom-Json
+    if ($null -eq $plugins) { return @() }
+    $pluginList = @($plugins)
+    if ($pluginList.Count -eq 0) { return @() }
+
+    $dstPluginsRoot = Join-Path $FlowDstDir 'Plugins'
+    Ensure-Dir -Path $dstPluginsRoot
+
+    $installedIds = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($pDir in (Get-ChildItem -LiteralPath $dstPluginsRoot -Directory -ErrorAction SilentlyContinue)) {
+        $metaPath = Join-Path $pDir.FullName 'plugin.json'
+        if (Test-Path -LiteralPath $metaPath) {
+            try {
+                $meta = (Read-Utf8Text -Path $metaPath) | ConvertFrom-Json
+                if (-not [string]::IsNullOrWhiteSpace($meta.ID)) {
+                    [void]$installedIds.Add([string]$meta.ID)
+                }
+            } catch { }
+        }
+    }
+
+    $missing = @($pluginList | Where-Object { -not $installedIds.Contains([string]$_.ID) })
+    if ($missing.Count -eq 0) {
+        Write-Host "  [SKIP] All Flow Launcher plugins already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] All $($pluginList.Count) Flow Launcher plugins already installed.")
+        return @()
+    }
+
+    $remoteManifest = $null
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $remoteManifest = @(Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/Flow-Launcher/Flow.Launcher.PluginsManifest/main/plugins.json' -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing)
+    } catch {
+        Write-Warning "Could not fetch Flow Launcher plugin manifest: $($_.Exception.Message)"
+        return $missing
+    }
+
+    $failed = New-Object System.Collections.Generic.List[object]
+    foreach ($pl in $missing) {
+        $entry = $remoteManifest | Where-Object { [string]$_.ID -ieq [string]$pl.ID } | Select-Object -First 1
+        if ($null -eq $entry -or [string]::IsNullOrWhiteSpace($entry.UrlDownload)) {
+            [void]$failed.Add($pl)
+            continue
+        }
+        $guid = [guid]::NewGuid().ToString('N')
+        $tmpZip = Join-Path $env:TEMP "fl-plugin-$guid.zip"
+        $tmpDir = Join-Path $env:TEMP "fl-plugin-$guid"
+        try {
+            Write-Host "  [INSTALL] Flow plugin: $($pl.Name)..." -ForegroundColor Cyan
+            Invoke-WebRequest -Uri $entry.UrlDownload -OutFile $tmpZip -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+            Expand-Archive -LiteralPath $tmpZip -DestinationPath $tmpDir -Force
+            $pluginJson = Get-ChildItem -LiteralPath $tmpDir -Recurse -File -Filter 'plugin.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $pluginJson) {
+                throw "plugin.json not found in archive."
+            }
+            $srcFolder = $pluginJson.DirectoryName
+            $safeName = ([string]$pl.Name -replace '[^A-Za-z0-9._-]', '_')
+            $ver = if (-not [string]::IsNullOrWhiteSpace($entry.Version)) { [string]$entry.Version } else { [string]$pl.Version }
+            $dstFolder = Join-Path $dstPluginsRoot "$safeName-$ver"
+            if (Test-Path -LiteralPath $dstFolder) {
+                Remove-Item -LiteralPath $dstFolder -Recurse -Force
+            }
+            Ensure-Dir -Path $dstFolder
+            Copy-Item -Path (Join-Path $srcFolder '*') -Destination $dstFolder -Recurse -Force
+            [void]$Summary.Add("[OK] Installed Flow Launcher plugin: $($pl.Name) (v$ver)")
+        } catch {
+            Write-Warning "Failed to auto-install Flow plugin '$($pl.Name)': $($_.Exception.Message)"
+            [void]$failed.Add($pl)
+        } finally {
+            if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    return $failed.ToArray()
 }
 
 function Install-SpicetifyCli {
@@ -1304,6 +1455,22 @@ try {
             Downloads = @('Google Antigravity')
             Configs   = 'App install only (powers YASB Antigravity widget)'
             Selected  = $false
+        },
+        [PSCustomObject]@{
+            Key       = 'argus'
+            Name      = 'Argus (Task Manager)'
+            Tag       = '[optional]'
+            Downloads = @('Argus')
+            Configs   = 'App install only (modern Rust Task Manager)'
+            Selected  = $false
+        },
+        [PSCustomObject]@{
+            Key       = 'zapfast'
+            Name      = 'ZapFast (WhatsApp)'
+            Tag       = '[optional]'
+            Downloads = @('ZapFast (GitHub MSI)')
+            Configs   = 'App install only (native Rust WhatsApp client)'
+            Selected  = $false
         }
     )
 
@@ -1401,6 +1568,12 @@ try {
         if ($selectedKeys -contains 'antigravity') {
             Install-WingetPackage -Id 'Google.Antigravity' -Label 'Google Antigravity' -Summary $summary
         }
+        if ($selectedKeys -contains 'argus') {
+            Install-WingetPackage -Id 'Ray-lea.Argus' -Label 'Argus (Task Manager)' -Summary $summary
+        }
+        if ($selectedKeys -contains 'zapfast') {
+            Install-ZapFast -Summary $summary
+        }
         if ($selectedKeys -contains 'windhawk') {
             Install-WingetPackage -Id 'RamenSoftware.Windhawk' -Label 'Windhawk' -Summary $summary
         }
@@ -1451,10 +1624,13 @@ try {
         if (Test-Path -LiteralPath $src) {
             Backup-Path -TargetPath $dst -RelativeName 'glazewm\config.yaml'
             $rendered = Expand-Placeholders -Content (Read-Utf8Text -Path $src) -PythonwPath $pythonwPath
+            if ($null -eq (Get-Command wtd.exe -ErrorAction SilentlyContinue)) {
+                $rendered = $rendered.Replace('shell-exec wtd', 'shell-exec wt')
+                [void]$summary.Add("[INFO] Custom 'wtd' not found; mapped GlazeWM alt+x to stock 'wt'.")
+            }
             Write-Utf8NoBom -Path $dst -Content $rendered
             Write-Host "  [OK] GlazeWM -> $dst" -ForegroundColor Green
             [void]$summary.Add("[OK] GlazeWM config deployed to $dst")
-            [void]$summary.Add("[INFO] Optional: install 'glazetiler' via cargo if you want the startup_commands entry to run.")
         }
     }
 
@@ -1486,6 +1662,25 @@ try {
                     Backup-Path -TargetPath $dSub -RelativeName "yasb\$sub"
                     Ensure-Dir -Path $dSub
                     Copy-Item -Path (Join-Path $sSub '*') -Destination $dSub -Recurse -Force
+                }
+            }
+
+            # Create Startup shortcut for the YASB Antigravity usage popup daemon
+            $popupScript = Join-Path $yasbDstDir 'scripts\agy_popup.py'
+            if (Test-Path -LiteralPath $popupScript) {
+                try {
+                    $startupDir = Join-Path $AppData 'Microsoft\Windows\Start Menu\Programs\Startup'
+                    Ensure-Dir -Path $startupDir
+                    $lnkPath = Join-Path $startupDir 'YASB-AGY-Popup.lnk'
+                    $wsh = New-Object -ComObject WScript.Shell
+                    $shortcut = $wsh.CreateShortcut($lnkPath)
+                    $shortcut.TargetPath = ($pythonwPath -replace '/', '\')
+                    $shortcut.Arguments = ('"' + $popupScript + '" --daemon')
+                    $shortcut.WorkingDirectory = (Join-Path $yasbDstDir 'scripts')
+                    $shortcut.Save()
+                    [void]$summary.Add("[OK] Created Startup shortcut: YASB-AGY-Popup.lnk")
+                } catch {
+                    [void]$summary.Add("[WARN] Could not create YASB-AGY-Popup.lnk: $($_.Exception.Message)")
                 }
             }
 
@@ -1679,6 +1874,27 @@ try {
                 }
             }
 
+            $pluginsManifestPath = Join-Path $flowSrcDir 'plugins.json'
+            if (Test-Path -LiteralPath $pluginsManifestPath) {
+                $remainingPlugins = @()
+                if ($doInstallApps) {
+                    $remainingPlugins = @(Install-FlowLauncherPlugins -PluginsManifestPath $pluginsManifestPath -FlowDstDir $flowDstDir -Summary $summary)
+                } else {
+                    $parsedPlugins = (Read-Utf8Text -Path $pluginsManifestPath) | ConvertFrom-Json
+                    if ($null -ne $parsedPlugins) {
+                        $remainingPlugins = @($parsedPlugins)
+                    }
+                }
+                if ($remainingPlugins.Count -gt 0) {
+                    Write-Host "  [INFO] Third-party Flow Launcher plugins to install via 'pm install <Name>':" -ForegroundColor Yellow
+                    foreach ($pl in $remainingPlugins) {
+                        Write-Host "         - pm install $($pl.Name)  (v$($pl.Version))" -ForegroundColor DarkGray
+                    }
+                    $names = ($remainingPlugins | ForEach-Object { $_.Name }) -join ', '
+                    [void]$summary.Add("[INFO] Flow Launcher plugins to install via 'pm install': $names")
+                }
+            }
+
             if ($null -ne $flowExePath -and (Test-Path -LiteralPath $flowExePath)) {
                 Start-Process -FilePath $flowExePath | Out-Null
                 Write-Host "  [INFO] Restarted Flow Launcher." -ForegroundColor DarkGray
@@ -1686,22 +1902,6 @@ try {
 
             Write-Host "  [OK] Flow Launcher -> $flowDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] Flow Launcher settings and theme 'tb.xaml' deployed to $flowDstDir")
-
-            $pluginsManifestPath = Join-Path $flowSrcDir 'plugins.json'
-            if (Test-Path -LiteralPath $pluginsManifestPath) {
-                $plugins = (Read-Utf8Text -Path $pluginsManifestPath) | ConvertFrom-Json
-                if ($null -ne $plugins) {
-                    $pluginList = @($plugins)
-                    if ($pluginList.Count -gt 0) {
-                        Write-Host "  [INFO] Third-party Flow Launcher plugins to install via 'pm install <Name>':" -ForegroundColor Yellow
-                        foreach ($pl in $pluginList) {
-                            Write-Host "         - pm install $($pl.Name)  (v$($pl.Version))" -ForegroundColor DarkGray
-                        }
-                        $names = ($pluginList | ForEach-Object { $_.Name }) -join ', '
-                        [void]$summary.Add("[INFO] Flow Launcher plugins to install via 'pm install': $names")
-                    }
-                }
-            }
         }
     }
 
@@ -2081,6 +2281,34 @@ try {
                 Write-Host "  [OK] btop -> $fallbackDst (fallback)" -ForegroundColor Green
                 [void]$summary.Add("[INFO] btop4win executable not found; saved btop.conf to $fallbackDst. Install 'aristocratos.btop4win' (or 'scoop install btop') and re-run '.\install.ps1 -Only btop -SkipApps'.")
             }
+        }
+    }
+
+    # 14. Argus (app install only)
+    if ($selectedKeys -contains 'argus') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Checking Argus' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        if (-not $doInstallApps) {
+            [void]$summary.Add("[INFO] Argus is app-only; re-run without -SkipApps to install Ray-lea.Argus.")
+        } else {
+            Write-Host "  [OK] Argus -> ready" -ForegroundColor Green
+            [void]$summary.Add("[INFO] Optional: open Argus -> Settings -> Replace Windows Task Manager (requires Admin).")
+        }
+    }
+
+    # 15. ZapFast (app install only)
+    if ($selectedKeys -contains 'zapfast') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Checking ZapFast' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        if (-not $doInstallApps) {
+            [void]$summary.Add("[INFO] ZapFast is app-only; re-run without -SkipApps to install ZapFast.")
+        } else {
+            Write-Host "  [OK] ZapFast -> ready" -ForegroundColor Green
+            [void]$summary.Add("[INFO] Launch ZapFast once and scan the WhatsApp QR code to link your device.")
         }
     }
 
