@@ -201,6 +201,12 @@ if (Test-Path -LiteralPath $flowSrc) {
                         $shellObj | Add-Member -MemberType NoteProperty -Name 'CommandHistory' -Value (New-Object PSObject)
                     }
                     $rawJson = $shellObj | ConvertTo-Json -Depth 20
+                } elseif ($dir.Name -eq 'Flow.Launcher.Plugin.Program' -and $jf.Name -eq 'Settings.json') {
+                    $progObj = $rawJson | ConvertFrom-Json
+                    if ($progObj.PSObject.Properties['LastIndexTime']) {
+                        $progObj.LastIndexTime = $null
+                    }
+                    $rawJson = $progObj | ConvertTo-Json -Depth 20
                 }
                 Write-Utf8NoBom -Path (Join-Path $dstPluginDir $jf.Name) -Content $rawJson
             }

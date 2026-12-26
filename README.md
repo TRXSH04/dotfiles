@@ -61,7 +61,17 @@ Non-interactive flags:
 
 ## Re-Syncing Local Changes
 
-After tweaking configs on your PC, run `export.ps1` from the repo root to re-export and sanitize everything:
+To export your latest live configs and automatically commit + push **only if something changed** (logged to gitignored `sync.log`):
+
+```powershell
+cd "$env:USERPROFILE\dotfiles"
+.\sync.ps1
+
+# Or with a custom commit message:
+.\sync.ps1 -Message "Update GlazeWM keybinds"
+```
+
+If you prefer to review diffs manually before committing:
 
 ```powershell
 cd "$env:USERPROFILE\dotfiles"
