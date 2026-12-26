@@ -2,7 +2,7 @@
 .SYNOPSIS
     Exports local Windows desktop configs into this dotfiles repository.
 .DESCRIPTION
-    Copies and sanitizes GlazeWM, YASB, Flow Launcher, Windhawk, Spicetify,
+    Copies and sanitizes GlazeWM, YASB, Flow Launcher, Everything, Windhawk, Spicetify,
     and Wallpapers from the current user profile into the repository directory.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 #>
@@ -207,6 +207,23 @@ if (Test-Path -LiteralPath $flowSrc) {
                         $progObj.LastIndexTime = $null
                     }
                     $rawJson = $progObj | ConvertTo-Json -Depth 20
+                } elseif ($dir.Name -eq 'Flow.Launcher.Plugin.Explorer' -and $jf.Name -eq 'Settings.json') {
+                    $expObj = $rawJson | ConvertFrom-Json
+                    foreach ($pair in @(
+                        @{ Name = 'IndexSearchEngine'; Value = 0 },
+                        @{ Name = 'PathEnumerationEngine'; Value = 1 },
+                        @{ Name = 'ContentSearchEngine'; Value = 1 },
+                        @{ Name = 'EverythingEnabled'; Value = $true },
+                        @{ Name = 'WarnWindowsSearchServiceOff'; Value = $true },
+                        @{ Name = 'EverythingInstalledPath'; Value = $null }
+                    )) {
+                        if ($expObj.PSObject.Properties[$pair.Name]) {
+                            $expObj.$($pair.Name) = $pair.Value
+                        } else {
+                            $expObj | Add-Member -MemberType NoteProperty -Name $pair.Name -Value $pair.Value
+                        }
+                    }
+                    $rawJson = $expObj | ConvertTo-Json -Depth 20
                 }
                 Write-Utf8NoBom -Path (Join-Path $dstPluginDir $jf.Name) -Content $rawJson
             }
@@ -243,7 +260,49 @@ if (Test-Path -LiteralPath $flowSrc) {
 }
 
 # ==============================================================================
-# 4. Windhawk
+# 4. Everything
+# ==============================================================================
+$everythingSrc = Join-Path $AppData 'Everything\Everything.ini'
+$everythingDst = Join-Path $RepoRoot 'everything\Everything.ini'
+if (Test-Path -LiteralPath $everythingSrc) {
+    $evContent = Read-Utf8Text -Path $everythingSrc
+    $scrubKeys = @(
+        'ntfs_volume_guids',
+        'ntfs_volume_paths',
+        'ntfs_volume_roots',
+        'ntfs_volume_includes',
+        'ntfs_volume_load_recent_changes',
+        'ntfs_volume_include_onlys',
+        'ntfs_volume_monitors',
+        'refs_volume_guids',
+        'refs_volume_paths',
+        'refs_volume_roots',
+        'refs_volume_includes',
+        'refs_volume_load_recent_changes',
+        'refs_volume_include_onlys',
+        'refs_volume_monitors',
+        'etp_server_username',
+        'etp_server_password',
+        'http_server_username',
+        'http_server_password',
+        'connect_history_hosts',
+        'connect_history_ports',
+        'connect_history_usernames',
+        'connect_history_link_types',
+        'search'
+    )
+    foreach ($key in $scrubKeys) {
+        $pattern = '(?m)^' + [regex]::Escape($key) + '=[^\r\n]*'
+        $evContent = [regex]::Replace($evContent, $pattern, "$key=")
+    }
+    Write-Utf8NoBom -Path $everythingDst -Content $evContent
+    Write-Host "  [OK] Everything -> everything\Everything.ini" -ForegroundColor Green
+} else {
+    Write-Warning "Everything config not found at $everythingSrc"
+}
+
+# ==============================================================================
+# 5. Windhawk
 # ==============================================================================
 $windhawkDst = Join-Path $RepoRoot 'windhawk'
 $windhawkProfilePath = 'C:\ProgramData\Windhawk\userprofile.json'
@@ -322,7 +381,7 @@ if ($null -ne $modsKey) {
 }
 
 # ==============================================================================
-# 5. Spicetify
+# 6. Spicetify
 # ==============================================================================
 $spicetifySrc = Join-Path $AppData 'spicetify'
 $spicetifyDst = Join-Path $RepoRoot 'spicetify'
@@ -356,7 +415,7 @@ if (Test-Path -LiteralPath $spicetifySrc) {
 }
 
 # ==============================================================================
-# 6. Wallpapers
+# 7. Wallpapers
 # ==============================================================================
 $wpSrc = Join-Path $UserProfile 'Wallpapers'
 $wpDst = Join-Path $RepoRoot 'wallpapers'

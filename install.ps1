@@ -6,14 +6,15 @@
       irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 
     Installs selected apps/fonts (optional), backs up existing configs, and deploys
-    GlazeWM, YASB, Flow Launcher, Windhawk mod settings, Spicetify, and Wallpapers
+    GlazeWM, YASB, Everything (wired directly as Flow Launcher's Explorer search
+    engine), Flow Launcher, Windhawk mod settings, Spicetify, and Wallpapers
     with automatic path templating for the current Windows user.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 .PARAMETER All
-    Non-interactive mode: select all 6 components (and install apps unless -SkipApps is set).
+    Non-interactive mode: select all 7 components (and install apps unless -SkipApps is set).
 .PARAMETER Only
     Non-interactive mode: install only the specified components
-    (glazewm, yasb, flow-launcher, windhawk, spicetify, wallpapers).
+    (glazewm, yasb, flow-launcher, everything, windhawk, spicetify, wallpapers).
 .PARAMETER InstallApps
     Enable installing missing apps and fonts.
 .PARAMETER SkipApps
@@ -40,7 +41,7 @@ $UserProfileSlash = $UserProfile -replace '\\', '/'
 $AppData = $env:APPDATA.TrimEnd('\')
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $BackupRoot = Join-Path $UserProfile ".dotfiles-backup\$Timestamp"
-$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'windhawk', 'spicetify', 'wallpapers')
+$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'windhawk', 'spicetify', 'wallpapers')
 
 function Write-Utf8NoBom {
     param(
@@ -107,6 +108,149 @@ function Find-SpicetifyExe {
         return $fallback
     }
     return $null
+}
+
+function Find-EverythingExe {
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'Everything\Everything.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Everything\Everything.exe')
+    )
+    foreach ($p in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($p) -and (Test-Path -LiteralPath $p)) {
+            return $p
+        }
+    }
+    $cmd = Get-Command Everything.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+        return $cmd.Source
+    }
+    return $null
+}
+
+function Test-CanAnimate {
+    try {
+        return (-not [Console]::IsOutputRedirected)
+    } catch {
+        return $false
+    }
+}
+
+function Show-PacmanBar {
+    param(
+        [Parameter(Mandatory = $true)][string]$Label,
+        [int]$Percent = 0,
+        [int]$Frame = 0,
+        [string]$Suffix = '',
+        [switch]$Indeterminate,
+        [switch]$Done
+    )
+    if ($Percent -lt 0) { $Percent = 0 }
+    if ($Percent -gt 100) { $Percent = 100 }
+
+    $canAnimate = Test-CanAnimate
+    if (-not $canAnimate) {
+        if ($Done) {
+            if ([string]::IsNullOrWhiteSpace($Suffix)) {
+                Write-Host "  $Label ... 100%" -ForegroundColor Green
+            } else {
+                Write-Host "  $Label ... $Suffix" -ForegroundColor Green
+            }
+        }
+        return
+    }
+
+    $width = 28
+    try {
+        $winW = [Console]::WindowWidth
+        if ($winW -gt 0 -and $winW -lt 76) {
+            $width = [Math]::Max(12, $winW - 48)
+        }
+    } catch {
+        $width = 28
+    }
+
+    $lbl = $Label
+    if ($lbl.Length -gt 24) {
+        $lbl = $lbl.Substring(0, 24)
+    } else {
+        $lbl = $lbl.PadRight(24)
+    }
+
+    $statusText = if ([string]::IsNullOrWhiteSpace($Suffix)) {
+        ('{0,3}%' -f $Percent)
+    } else {
+        $Suffix
+    }
+
+    if ($Done -or ($Percent -ge 100 -and -not $Indeterminate)) {
+        $doneTrack = '-' * $width
+        Write-Host "`r  $lbl [" -NoNewline -ForegroundColor Cyan
+        Write-Host $doneTrack -NoNewline -ForegroundColor Green
+        Write-Host "] $statusText        " -ForegroundColor Green
+        return
+    }
+
+    $pos = if ($Indeterminate) {
+        $Frame % $width
+    } else {
+        [Math]::Min($width - 1, [Math]::Max(0, [int][Math]::Floor(($Percent / 100.0) * $width)))
+    }
+
+    $eaten = if ($pos -gt 0) { '-' * $pos } else { '' }
+    $pacman = if (($Frame % 2) -eq 0) { 'C' } else { 'c' }
+    $sb = New-Object System.Text.StringBuilder
+    for ($col = $pos + 1; $col -lt $width; $col++) {
+        if (($col % 3) -eq 0) {
+            [void]$sb.Append('o')
+        } else {
+            [void]$sb.Append(' ')
+        }
+    }
+    $remaining = $sb.ToString()
+
+    Write-Host "`r  $lbl [" -NoNewline -ForegroundColor Cyan
+    if ($eaten.Length -gt 0) {
+        Write-Host $eaten -NoNewline -ForegroundColor DarkCyan
+    }
+    Write-Host $pacman -NoNewline -ForegroundColor Yellow
+    if ($remaining.Length -gt 0) {
+        Write-Host $remaining -NoNewline -ForegroundColor White
+    }
+    Write-Host "] $statusText        " -NoNewline -ForegroundColor Cyan
+}
+
+function Show-PacmanSweep {
+    param(
+        [Parameter(Mandatory = $true)][string]$Label,
+        [int]$FromPercent = 0,
+        [int]$ToPercent = 100,
+        [int]$Steps = 12,
+        [int]$DelayMs = 35,
+        [switch]$FinishLine
+    )
+    if ($Steps -lt 1) { $Steps = 1 }
+    if (Test-CanAnimate) {
+        for ($i = 0; $i -le $Steps; $i++) {
+            $pct = [int][Math]::Round($FromPercent + (($ToPercent - $FromPercent) * ($i / [double]$Steps)))
+            Show-PacmanBar -Label $Label -Percent $pct -Frame $i
+            if ($i -lt $Steps) {
+                Start-Sleep -Milliseconds $DelayMs
+            }
+        }
+        if ($FinishLine) {
+            Show-PacmanBar -Label $Label -Percent $ToPercent -Done
+        }
+    } elseif ($FinishLine) {
+        Write-Host "  $Label ... done" -ForegroundColor Green
+    }
+}
+
+function Format-ByteSize {
+    param([long]$Bytes)
+    if ($Bytes -ge 1MB) {
+        return ('{0:N1} MB' -f ($Bytes / 1MB))
+    }
+    return ('{0:N0} KB' -f [Math]::Max(0, [Math]::Round($Bytes / 1KB)))
 }
 
 function Test-PyQt6Installed {
@@ -287,13 +431,43 @@ try {
         $RepoRoot = $PSScriptRoot
         Write-Host "Using local repository: $RepoRoot" -ForegroundColor Cyan
     } else {
-        Write-Host "Downloading TRXSH04/dotfiles from GitHub..." -ForegroundColor Cyan
         $guid = [guid]::NewGuid().ToString('N')
         $TempZip = Join-Path $env:TEMP "trxsh04-dotfiles-$guid.zip"
         $TempDir = Join-Path $env:TEMP "trxsh04-dotfiles-$guid"
 
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $RepoZipUrl -OutFile $TempZip -UseBasicParsing
+        $wc = New-Object System.Net.WebClient
+        try {
+            $dlTask = $wc.DownloadFileTaskAsync([Uri]$RepoZipUrl, $TempZip)
+            $frame = 0
+            while (-not $dlTask.IsCompleted) {
+                $bytesNow = 0L
+                if (Test-Path -LiteralPath $TempZip) {
+                    try {
+                        $bytesNow = (Get-Item -LiteralPath $TempZip -ErrorAction Stop).Length
+                    } catch {
+                        $bytesNow = 0L
+                    }
+                }
+                $sizeLabel = Format-ByteSize -Bytes $bytesNow
+                Show-PacmanBar -Label 'Downloading dotfiles' -Indeterminate -Frame $frame -Suffix $sizeLabel
+                $frame++
+                Start-Sleep -Milliseconds 70
+            }
+            if ($dlTask.IsFaulted) {
+                throw $dlTask.Exception.InnerException
+            }
+            $finalBytes = 0L
+            if (Test-Path -LiteralPath $TempZip) {
+                $finalBytes = (Get-Item -LiteralPath $TempZip).Length
+            }
+            $finalSizeLabel = Format-ByteSize -Bytes $finalBytes
+            Show-PacmanBar -Label 'Downloading dotfiles' -Percent 100 -Done -Suffix $finalSizeLabel
+        } finally {
+            $wc.Dispose()
+        }
+
+        Show-PacmanSweep -Label 'Extracting archive' -Steps 10 -DelayMs 25 -FinishLine
         Expand-Archive -LiteralPath $TempZip -DestinationPath $TempDir -Force
 
         $extracted = Get-ChildItem -LiteralPath $TempDir -Directory | Select-Object -First 1
@@ -311,6 +485,7 @@ try {
         [PSCustomObject]@{ Key = 'glazewm';       Label = 'GlazeWM (tiling window manager config)';                                 Selected = $true },
         [PSCustomObject]@{ Key = 'yasb';          Label = 'YASB (status bar, styles, custom Antigravity usage widget)';             Selected = $true },
         [PSCustomObject]@{ Key = 'flow-launcher'; Label = 'Flow Launcher (settings, custom tb theme, safe plugin configs)';         Selected = $true },
+        [PSCustomObject]@{ Key = 'everything';    Label = 'Everything (voidtools search backend for Flow Launcher)';                Selected = $true },
         [PSCustomObject]@{ Key = 'windhawk';      Label = 'Windhawk (10 active mods + registry settings, requires Admin)';          Selected = $true },
         [PSCustomObject]@{ Key = 'spicetify';     Label = 'Spicetify (config-xpui.ini + Hazy theme)';                               Selected = $true },
         [PSCustomObject]@{ Key = 'wallpapers';    Label = 'Wallpapers (34 images -> ~\Wallpapers)';                                 Selected = $true }
@@ -361,6 +536,8 @@ try {
         Write-Host "Backups (for overwritten files): $BackupRoot" -ForegroundColor DarkGray
     }
     Write-Host ""
+    Show-PacmanSweep -Label 'Preparing setup' -Steps 12 -DelayMs 25 -FinishLine
+    Write-Host ""
 
     # ==============================================================================
     # Optional App & Font Installation
@@ -376,6 +553,8 @@ try {
         }
         if ($selectedKeys -contains 'flow-launcher') {
             Install-WingetPackage -Id 'Flow-Launcher.Flow-Launcher' -Label 'Flow Launcher' -Summary $summary
+        }
+        if (($selectedKeys -contains 'everything') -or ($selectedKeys -contains 'flow-launcher')) {
             Install-WingetPackage -Id 'voidtools.Everything' -Label 'Everything (Flow Launcher search backend)' -Summary $summary
         }
         if ($selectedKeys -contains 'windhawk') {
@@ -414,9 +593,15 @@ try {
     # Config Deployment
     # ==============================================================================
     Write-Host "--- Deploying Configurations ---" -ForegroundColor Cyan
+    $deployTotal = $selectedKeys.Count
+    $deployDone = 0
 
     # 1. GlazeWM
     if ($selectedKeys -contains 'glazewm') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying GlazeWM' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         $src = Join-Path $RepoRoot 'glazewm\config.yaml'
         $dst = Join-Path $UserProfile '.glzr\glazewm\config.yaml'
         if (Test-Path -LiteralPath $src) {
@@ -431,6 +616,10 @@ try {
 
     # 2. YASB
     if ($selectedKeys -contains 'yasb') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying YASB' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         $yasbSrcDir = Join-Path $RepoRoot 'yasb'
         $yasbDstDir = Join-Path $UserProfile '.config\yasb'
         if (Test-Path -LiteralPath $yasbSrcDir) {
@@ -465,8 +654,104 @@ try {
         }
     }
 
-    # 3. Flow Launcher
+    # 3. Everything (deploy & start BEFORE Flow Launcher so it connects immediately)
+    if ($selectedKeys -contains 'everything') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying Everything' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        $evSrc = Join-Path $RepoRoot 'everything\Everything.ini'
+        $evDstDir = Join-Path $AppData 'Everything'
+        $evDst = Join-Path $evDstDir 'Everything.ini'
+        if (Test-Path -LiteralPath $evSrc) {
+            $evExe = Find-EverythingExe
+            $currentSessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+            $evUserProcs = @(Get-Process -Name 'Everything' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $currentSessionId })
+            if ($evUserProcs.Count -gt 0) {
+                Write-Host "  [INFO] Stopping running Everything before writing config..." -ForegroundColor DarkGray
+                if ($null -ne $evExe) {
+                    $prev = $ErrorActionPreference
+                    $ErrorActionPreference = 'Continue'
+                    try {
+                        & $evExe -exit | Out-Null
+                    } finally {
+                        $ErrorActionPreference = $prev
+                    }
+                    Start-Sleep -Milliseconds 800
+                }
+                $evUserProcs = @(Get-Process -Name 'Everything' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $currentSessionId })
+                if ($evUserProcs.Count -gt 0) {
+                    $evUserProcs | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Start-Sleep -Milliseconds 300
+                }
+            }
+
+            Ensure-Dir -Path $evDstDir
+            Backup-Path -TargetPath $evDst -RelativeName 'everything\Everything.ini'
+            Copy-Item -LiteralPath $evSrc -Destination $evDst -Force
+
+            if ($null -ne $evExe) {
+                $evSvc = $null
+                $evSvcCheckFailed = $false
+                try {
+                    $evSvc = Get-Service -Name 'Everything' -ErrorAction SilentlyContinue
+                } catch {
+                    $evSvcCheckFailed = $true
+                }
+                if ($null -eq $evSvc -and -not $evSvcCheckFailed) {
+                    if ($isAdmin) {
+                        $prev = $ErrorActionPreference
+                        $ErrorActionPreference = 'Continue'
+                        try {
+                            & $evExe -install-service | Out-Null
+                            if ($LASTEXITCODE -eq 0) {
+                                [void]$summary.Add("[OK] Installed Everything Service for instant NTFS indexing.")
+                            } else {
+                                [void]$summary.Add("[WARN] Everything Service install exited with code $LASTEXITCODE.")
+                            }
+                        } finally {
+                            $ErrorActionPreference = $prev
+                        }
+                    } else {
+                        [void]$summary.Add("[INFO] Enable 'Everything Service' in Everything Options (or re-run install.ps1 as Administrator) for instant NTFS indexing without UAC prompts.")
+                    }
+                } elseif ($evSvcCheckFailed -and -not $isAdmin) {
+                    [void]$summary.Add("[INFO] Enable 'Everything Service' in Everything Options (or re-run install.ps1 as Administrator) for instant NTFS indexing without UAC prompts.")
+                }
+
+                $hklmRun = Get-ItemProperty -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Everything' -ErrorAction SilentlyContinue
+                $hkcuRun = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Everything' -ErrorAction SilentlyContinue
+                if ($null -eq $hklmRun -and $null -eq $hkcuRun) {
+                    if ($isAdmin) {
+                        $prev = $ErrorActionPreference
+                        $ErrorActionPreference = 'Continue'
+                        try {
+                            & $evExe -install-run-on-system-startup | Out-Null
+                        } finally {
+                            $ErrorActionPreference = $prev
+                        }
+                    } else {
+                        Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Everything' -Value ('"' + $evExe + '" -startup')
+                    }
+                }
+
+                Start-Process -FilePath $evExe -ArgumentList '-startup' | Out-Null
+                Write-Host "  [INFO] Started Everything in background (-startup)." -ForegroundColor DarkGray
+            } else {
+                [void]$summary.Add("[INFO] Everything.exe not found yet; install 'voidtools.Everything' so Flow Launcher can connect to it.")
+            }
+
+            Write-Host "  [OK] Everything -> $evDst" -ForegroundColor Green
+            [void]$summary.Add("[OK] Everything config deployed to $evDst")
+        }
+    }
+
+    # 4. Flow Launcher
     if ($selectedKeys -contains 'flow-launcher') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying Flow Launcher' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         $flowSrcDir = Join-Path $RepoRoot 'flow-launcher'
         $flowDstDir = Join-Path $AppData 'FlowLauncher'
         if (Test-Path -LiteralPath $flowSrcDir) {
@@ -514,6 +799,42 @@ try {
                 }
             }
 
+            # Wire Flow Launcher's Explorer plugin (Index = Windows Index, Path & Content = Everything)
+            $evExeForFlow = Find-EverythingExe
+            $explorerSettingsPath = Join-Path $dstPluginsSettings 'Flow.Launcher.Plugin.Explorer\Settings.json'
+            if (Test-Path -LiteralPath $explorerSettingsPath) {
+                $expObj = (Read-Utf8Text -Path $explorerSettingsPath) | ConvertFrom-Json
+            } else {
+                Ensure-Dir -Path (Split-Path -Path $explorerSettingsPath -Parent)
+                $expObj = New-Object PSObject
+            }
+            $evPathValue = if ($null -ne $evExeForFlow) { $evExeForFlow } else { $null }
+            foreach ($pair in @(
+                @{ Name = 'IndexSearchEngine'; Value = 0 },
+                @{ Name = 'PathEnumerationEngine'; Value = 1 },
+                @{ Name = 'ContentSearchEngine'; Value = 1 },
+                @{ Name = 'EverythingEnabled'; Value = $true },
+                @{ Name = 'WarnWindowsSearchServiceOff'; Value = $true },
+                @{ Name = 'EverythingInstalledPath'; Value = $evPathValue }
+            )) {
+                if ($expObj.PSObject.Properties[$pair.Name]) {
+                    $expObj.$($pair.Name) = $pair.Value
+                } else {
+                    $expObj | Add-Member -MemberType NoteProperty -Name $pair.Name -Value $pair.Value
+                }
+            }
+            Write-Utf8NoBom -Path $explorerSettingsPath -Content ($expObj | ConvertTo-Json -Depth 20)
+            [void]$summary.Add("[OK] Flow Launcher Explorer plugin configured (Index = Windows Index, Path & Content = Everything).")
+
+            if (($selectedKeys -notcontains 'everything') -and ($null -ne $evExeForFlow)) {
+                $currentSessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+                $evRunning = @(Get-Process -Name 'Everything' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $currentSessionId })
+                if ($evRunning.Count -eq 0) {
+                    Start-Process -FilePath $evExeForFlow -ArgumentList '-startup' | Out-Null
+                    Write-Host "  [INFO] Started Everything in background (-startup)." -ForegroundColor DarkGray
+                }
+            }
+
             if ($null -ne $flowExePath -and (Test-Path -LiteralPath $flowExePath)) {
                 Start-Process -FilePath $flowExePath | Out-Null
                 Write-Host "  [INFO] Restarted Flow Launcher." -ForegroundColor DarkGray
@@ -540,8 +861,12 @@ try {
         }
     }
 
-    # 4. Windhawk
+    # 5. Windhawk
     if ($selectedKeys -contains 'windhawk') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying Windhawk' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         $modsJsonPath = Join-Path $RepoRoot 'windhawk\mods.json'
         if (Test-Path -LiteralPath $modsJsonPath) {
             $mods = @((Read-Utf8Text -Path $modsJsonPath) | ConvertFrom-Json)
@@ -598,8 +923,12 @@ try {
         }
     }
 
-    # 5. Spicetify
+    # 6. Spicetify
     if ($selectedKeys -contains 'spicetify') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying Spicetify' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         $spSrcDir = Join-Path $RepoRoot 'spicetify'
         $spDstDir = Join-Path $AppData 'spicetify'
         if (Test-Path -LiteralPath $spSrcDir) {
@@ -661,8 +990,12 @@ try {
         }
     }
 
-    # 6. Wallpapers
+    # 7. Wallpapers
     if ($selectedKeys -contains 'wallpapers') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying Wallpapers' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         $wpSrcDir = Join-Path $RepoRoot 'wallpapers'
         $wpDstDir = Join-Path $UserProfile 'Wallpapers'
         if (Test-Path -LiteralPath $wpSrcDir) {

@@ -8,7 +8,7 @@ My Windows desktop setup with an interactive one-command installer.
 
 ## Install
 
-Run in PowerShell *(as **Administrator** if restoring Windhawk)*:
+Run in PowerShell *(as **Administrator** if restoring Windhawk or installing the Everything Service)*:
 
 ```powershell
 irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
@@ -19,6 +19,7 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 - **GlazeWM** — `glazewm/config.yaml`
 - **YASB** — `yasb/` (config, styles, custom Antigravity usage widget)
 - **Flow Launcher** — `flow-launcher/` (settings, `tb.xaml` theme, plugin list)
+- **Everything** — `everything/Everything.ini` (voidtools search backend, auto-wired to Flow Launcher)
 - **Windhawk** — `windhawk/mods.json` (10 mods + settings)
 - **Spicetify** — `spicetify/` (`config-xpui.ini`, `Hazy` theme)
 - **Wallpapers** — `wallpapers/` (34 images)
@@ -40,6 +41,7 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 - **Windhawk:** Install the 10 listed mods in the Windhawk UI so they compile with the restored settings.
 - **Spicetify:** Uses the official Spotify **website `.exe`** (`Spotify.Spotify`), not the Microsoft Store app. Sign into Spotify once, then run `spicetify backup apply`.
 - **Flow Launcher:** Run `pm install <Name>` for each plugin printed from `flow-launcher/plugins.json`.
+- **Everything:** Installed and wired to Flow Launcher's Path & Content search (keeping Index Search on Windows Index) and launched in the background (`-startup`). Run as Administrator (or enable *Everything Service* in Everything Options) for instant NTFS indexing without UAC prompts.
 - **Optional:** `glazetiler` (cargo) for GlazeWM startup; `python` + `pip install PyQt6` + `agy` CLI for the YASB Antigravity widget.
 </details>
 

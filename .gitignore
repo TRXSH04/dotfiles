@@ -21,3 +21,9 @@ flow-launcher/Settings/MultipleTopMostRecord.json
 flow-launcher/Settings/Plugins/Flow.GeminiActions/
 flow-launcher/Settings/Plugins/AI Assistant for Gemini/
 flow-launcher/Settings/Plugins/Flow.Launcher.Plugin.Todos/
+
+# Everything runtime index & history
+everything/Everything.db
+everything/Run History.csv
+everything/Search History.csv
+everything/*.tmp
