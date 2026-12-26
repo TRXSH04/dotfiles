@@ -1,0 +1,23 @@
+# Logs, backups, and OS junk
+*.log
+*.log.*
+*.bak
+*.pyc
+__pycache__/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# YASB runtime caches & state
+yasb/scripts/agy_token_cache.json
+yasb/scripts/agy_usage_cache.json
+yasb/scripts/agy_notify_state.json
+yasb/backups/
+
+# Flow Launcher runtime history & records
+flow-launcher/Settings/History.json
+flow-launcher/Settings/UserSelectedRecord.json
+flow-launcher/Settings/MultipleTopMostRecord.json
+flow-launcher/Settings/Plugins/Flow.GeminiActions/
+flow-launcher/Settings/Plugins/AI Assistant for Gemini/
+flow-launcher/Settings/Plugins/Flow.Launcher.Plugin.Todos/

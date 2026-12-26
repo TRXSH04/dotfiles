@@ -1,0 +1,13 @@
+{
+  "Groups": [
+    {
+      "Id": "49fd44ae-1e11-465e-a32a-86932ea08336",
+      "Name": "work",
+      "Description": null,
+      "IconPath": null,
+      "LaunchMode": "Parallel",
+      "DelayMs": 200,
+      "Apps": []
+    }
+  ]
+}
