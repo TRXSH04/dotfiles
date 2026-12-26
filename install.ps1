@@ -11,14 +11,14 @@
     Windows Terminal, Fastfetch (Pond butterfly), btop (terminal theme), Windhawk
     mod settings, Spicetify, Wallpapers, optional Zen Browser (customizations only -
     no pins, tabs, or personal data), optional Google Antigravity, optional Argus
-    (Task Manager), and optional ZapFast (WhatsApp)
+    (Task Manager), optional ZapFast (WhatsApp), and optional Clean Taskbar
     with automatic path templating for the current Windows user.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 .PARAMETER All
-    Non-interactive mode: select all 15 components (and install apps unless -SkipApps is set).
+    Non-interactive mode: select all 16 components (and install apps unless -SkipApps is set).
 .PARAMETER Only
     Non-interactive mode: install only the specified components
-    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, fastfetch, btop, windhawk, spicetify, wallpapers, zen, antigravity, argus, zapfast).
+    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, fastfetch, btop, windhawk, spicetify, wallpapers, zen, antigravity, argus, zapfast, taskbar).
 .PARAMETER InstallApps
     Enable installing missing apps and fonts.
 .PARAMETER SkipApps
@@ -45,7 +45,7 @@ $UserProfileSlash = $UserProfile -replace '\\', '/'
 $AppData = $env:APPDATA.TrimEnd('\')
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $BackupRoot = Join-Path $UserProfile ".dotfiles-backup\$Timestamp"
-$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'fastfetch', 'btop', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity', 'argus', 'zapfast')
+$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'fastfetch', 'btop', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity', 'argus', 'zapfast', 'taskbar')
 
 function Write-Utf8NoBom {
     param(
@@ -1063,8 +1063,7 @@ function Render-InteractiveMenuFrame {
     }
     $toastColor = if ($StatusMsg -match 'Select at least') { 'Red' } else { 'Magenta' }
     Write-TuiLine -Text $toastLine -ForegroundColor $toastColor -Width $BoxWidth
-    Write-TuiLine -Text '  [Up/Dn/jk] Move  [Space] Toggle  [p] Preset  [d] Downloads' -ForegroundColor DarkGray -Width $BoxWidth
-    Write-TuiLine -Text '  [a] All  [n] None  [Enter] Start  [q/Esc] Quit' -ForegroundColor DarkGray -Width $BoxWidth
+    Write-TuiLine -Text '  [Up/Dn/jk] Move [Space] Toggle [p] Preset [d] DL [a/n] All [Enter] [q]' -ForegroundColor DarkGray -Width $BoxWidth
 }
 
 function Show-FallbackMenu {
@@ -1470,6 +1469,14 @@ try {
             Tag       = '[optional]'
             Downloads = @('ZapFast (GitHub MSI)')
             Configs   = 'App install only (native Rust WhatsApp client)'
+            Selected  = $false
+        },
+        [PSCustomObject]@{
+            Key       = 'taskbar'
+            Name      = 'Clean Taskbar'
+            Tag       = '[optional]'
+            Downloads = @()
+            Configs   = 'Unpin all taskbar apps + hide Widgets/Chat/Task View'
             Selected  = $false
         }
     )
@@ -2310,6 +2317,63 @@ try {
             Write-Host "  [OK] ZapFast -> ready" -ForegroundColor Green
             [void]$summary.Add("[INFO] Launch ZapFast once and scan the WhatsApp QR code to link your device.")
         }
+    }
+
+    # 16. Clean Taskbar (unpin all apps + hide Widgets/Chat/Task View)
+    if ($selectedKeys -contains 'taskbar') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Cleaning Taskbar' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+
+        $taskbarPinnedDir = Join-Path $AppData 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+        if (-not $NoBackup) {
+            Backup-Path -TargetPath $taskbarPinnedDir -RelativeName 'taskbar\UserPinnedTaskBar'
+            try {
+                $regBackupDir = Join-Path $BackupRoot 'taskbar'
+                Ensure-Dir -Path $regBackupDir
+                $regBackupFile = Join-Path $regBackupDir 'Taskband.reg'
+                $prev = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                try {
+                    & reg.exe export 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband' $regBackupFile /y 2>$null | Out-Null
+                } finally {
+                    $ErrorActionPreference = $prev
+                }
+            } catch { }
+        }
+
+        if (Test-Path -LiteralPath $taskbarPinnedDir) {
+            foreach ($lnk in @(Get-ChildItem -LiteralPath $taskbarPinnedDir -File -Filter '*.lnk' -ErrorAction SilentlyContinue)) {
+                Remove-Item -LiteralPath $lnk.FullName -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        $taskbandPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
+        if (-not (Test-Path -LiteralPath $taskbandPath)) {
+            New-Item -Path $taskbandPath -Force | Out-Null
+        }
+        Set-ItemProperty -Path $taskbandPath -Name 'Favorites' -Value ([byte[]](0xFF)) -Type Binary
+        if ($null -ne (Get-ItemProperty -Path $taskbandPath -Name 'FavoritesResolve' -ErrorAction SilentlyContinue)) {
+            Remove-ItemProperty -Path $taskbandPath -Name 'FavoritesResolve' -ErrorAction SilentlyContinue
+        }
+
+        $advPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+        if (Test-Path -LiteralPath $advPath) {
+            Set-ItemProperty -Path $advPath -Name 'TaskbarDa' -Value 0 -Type DWord
+            Set-ItemProperty -Path $advPath -Name 'TaskbarMn' -Value 0 -Type DWord
+            Set-ItemProperty -Path $advPath -Name 'ShowTaskViewButton' -Value 0 -Type DWord
+        }
+
+        Write-Host "  [INFO] Restarting Explorer to refresh taskbar..." -ForegroundColor DarkGray
+        Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1200
+        if (@(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue).Count -eq 0) {
+            Start-Process -FilePath 'explorer.exe' | Out-Null
+        }
+
+        Write-Host "  [OK] Clean Taskbar -> unpinned taskbar apps & restarted Explorer" -ForegroundColor Green
+        [void]$summary.Add("[OK] Cleared taskbar pins and hid Widgets, Chat, and Task View.")
     }
 
     # ==============================================================================

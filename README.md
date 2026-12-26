@@ -27,6 +27,7 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 - **Google Antigravity** *(optional)* — installs `Google.Antigravity` via winget (powers the YASB Antigravity usage widget)
 - **Argus** *(optional)* — installs `Ray-lea.Argus` via winget (modern Rust Task Manager)
 - **ZapFast** *(optional)* — installs latest Windows MSI from `crmne/zapfast` (native Rust WhatsApp client)
+- **Clean Taskbar** *(optional)* — unpins all Windows 11 taskbar apps and hides Widgets, Chat, and Task View (backs up pins first)
 
 <details>
 <summary>CLI Flags</summary>
