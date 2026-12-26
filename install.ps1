@@ -8,16 +8,16 @@
     Installs selected apps/fonts (optional), backs up existing configs, and deploys
     GlazeWM (with GlazeTiler), YASB (with Python/PyQt6), Everything (wired to
     Flow Launcher's Path & Content search), Flow Launcher, PowerShell 7 + Oh My Posh,
-    Windows Terminal, Windhawk mod settings, Spicetify, Wallpapers, optional
-    Zen Browser (customizations only - no pins, tabs, or personal data), and
-    optional Google Antigravity (app install only)
+    Windows Terminal, Fastfetch (Pond butterfly), btop (terminal theme), Windhawk
+    mod settings, Spicetify, Wallpapers, optional Zen Browser (customizations only -
+    no pins, tabs, or personal data), and optional Google Antigravity (app install only)
     with automatic path templating for the current Windows user.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 .PARAMETER All
-    Non-interactive mode: select all 11 components (and install apps unless -SkipApps is set).
+    Non-interactive mode: select all 13 components (and install apps unless -SkipApps is set).
 .PARAMETER Only
     Non-interactive mode: install only the specified components
-    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, windhawk, spicetify, wallpapers, zen, antigravity).
+    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, fastfetch, btop, windhawk, spicetify, wallpapers, zen, antigravity).
 .PARAMETER InstallApps
     Enable installing missing apps and fonts.
 .PARAMETER SkipApps
@@ -44,7 +44,7 @@ $UserProfileSlash = $UserProfile -replace '\\', '/'
 $AppData = $env:APPDATA.TrimEnd('\')
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $BackupRoot = Join-Path $UserProfile ".dotfiles-backup\$Timestamp"
-$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity')
+$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'fastfetch', 'btop', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity')
 
 function Write-Utf8NoBom {
     param(
@@ -274,6 +274,47 @@ function Find-ZenProfileDir {
         $fallback = Get-ChildItem -LiteralPath $profilesDir -Directory -Filter '*.Default*' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($null -ne $fallback) {
             return $fallback.FullName
+        }
+    }
+    return $null
+}
+
+function Find-BtopConfigDir {
+    $scoopPersist = Join-Path $UserProfile 'scoop\persist\btop'
+    if (Test-Path -LiteralPath $scoopPersist) {
+        return $scoopPersist
+    }
+    $scoopCurrent = Join-Path $UserProfile 'scoop\apps\btop\current'
+    if (Test-Path -LiteralPath $scoopCurrent) {
+        return $scoopCurrent
+    }
+    $wingetPkgs = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+    if (Test-Path -LiteralPath $wingetPkgs) {
+        $exe = Get-ChildItem -LiteralPath $wingetPkgs -Directory -Filter 'aristocratos.btop4win*' -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Include 'btop4win.exe', 'btop.exe' -ErrorAction SilentlyContinue } |
+            Select-Object -First 1
+        if ($null -ne $exe) {
+            return $exe.DirectoryName
+        }
+    }
+    foreach ($cmdName in @('btop4win.exe', 'btop.exe')) {
+        $cmd = Get-Command $cmdName -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
+            $dir = Split-Path -Path $cmd.Source -Parent
+            if ($dir -notmatch '(?i)(scoop\\shims|WinGet\\Links)$') {
+                return $dir
+            }
+            try {
+                $item = Get-Item -LiteralPath $cmd.Source -ErrorAction Stop
+                if ($null -ne $item.Target -and @($item.Target).Count -gt 0) {
+                    $resolved = [string](@($item.Target)[0])
+                    if (Test-Path -LiteralPath $resolved) {
+                        return (Split-Path -Path $resolved -Parent)
+                    }
+                }
+            } catch {
+                continue
+            }
         }
     }
     return $null
@@ -984,9 +1025,9 @@ function Show-InteractiveMenu {
     }
 
     $presets = @(
-        @{ Name = 'Core Rice';       Keys = @('glazewm','yasb','flow-launcher','everything','powershell','windows-terminal','windhawk','spicetify','wallpapers'); Apps = $true },
+        @{ Name = 'Core Rice';       Keys = @('glazewm','yasb','flow-launcher','everything','powershell','windows-terminal','fastfetch','btop','windhawk','spicetify','wallpapers'); Apps = $true },
         @{ Name = 'Full Everything'; Keys = @($Items | ForEach-Object { $_.Key }); Apps = $true },
-        @{ Name = 'Terminal Stack';  Keys = @('powershell','windows-terminal'); Apps = $true },
+        @{ Name = 'Terminal Stack';  Keys = @('powershell','windows-terminal','fastfetch','btop'); Apps = $true },
         @{ Name = 'Configs Only';    Keys = $null; Apps = $false }
     )
     $presetIdx = 0
@@ -1209,6 +1250,22 @@ try {
             Selected  = $true
         },
         [PSCustomObject]@{
+            Key       = 'fastfetch'
+            Name      = 'Fastfetch'
+            Tag       = ''
+            Downloads = @('Fastfetch', 'JetBrainsMono Nerd Font')
+            Configs   = '~/.config/fastfetch/ (Pond butterfly + 3-group tree)'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
+            Key       = 'btop'
+            Name      = 'btop'
+            Tag       = ''
+            Downloads = @('btop4win', 'JetBrainsMono Nerd Font')
+            Configs   = 'btop.conf (terminal TTY theme, transparent, braille)'
+            Selected  = $true
+        },
+        [PSCustomObject]@{
             Key       = 'windhawk'
             Name      = 'Windhawk'
             Tag       = '[Admin required]'
@@ -1332,6 +1389,12 @@ try {
         if ($selectedKeys -contains 'windows-terminal') {
             Install-WingetPackage -Id 'Microsoft.WindowsTerminal' -Label 'Windows Terminal' -Summary $summary
         }
+        if ($selectedKeys -contains 'fastfetch') {
+            Install-WingetPackage -Id 'Fastfetch-cli.Fastfetch' -Label 'Fastfetch' -Summary $summary
+        }
+        if ($selectedKeys -contains 'btop') {
+            Install-WingetPackage -Id 'aristocratos.btop4win' -Label 'btop4win' -Summary $summary
+        }
         if ($selectedKeys -contains 'zen') {
             Install-WingetPackage -Id 'Zen-Team.Zen-Browser' -Label 'Zen Browser' -Summary $summary
         }
@@ -1359,7 +1422,7 @@ try {
             Install-SpicetifyCli -Summary $summary
         }
 
-        if (($selectedKeys -contains 'glazewm') -or ($selectedKeys -contains 'yasb') -or ($selectedKeys -contains 'flow-launcher') -or ($selectedKeys -contains 'powershell') -or ($selectedKeys -contains 'windows-terminal')) {
+        if (($selectedKeys -contains 'glazewm') -or ($selectedKeys -contains 'yasb') -or ($selectedKeys -contains 'flow-launcher') -or ($selectedKeys -contains 'powershell') -or ($selectedKeys -contains 'windows-terminal') -or ($selectedKeys -contains 'fastfetch') -or ($selectedKeys -contains 'btop')) {
             if (Test-JetBrainsNerdFontInstalled) {
                 Write-Host "  [SKIP] JetBrainsMono Nerd Font is already installed." -ForegroundColor DarkGray
                 [void]$summary.Add("[SKIP] JetBrainsMono Nerd Font already installed.")
@@ -1958,6 +2021,66 @@ try {
         } else {
             Write-Host "  [OK] Google Antigravity -> ready" -ForegroundColor Green
             [void]$summary.Add("[INFO] Sign into Google Antigravity (and ensure 'agy' CLI is set up) for live YASB quota data.")
+        }
+    }
+
+    # 12. Fastfetch
+    if ($selectedKeys -contains 'fastfetch') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying Fastfetch' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        $ffSrcDir = Join-Path $RepoRoot 'fastfetch'
+        $ffDstDir = Join-Path $UserProfile '.config\fastfetch'
+        if (Test-Path -LiteralPath $ffSrcDir) {
+            Ensure-Dir -Path $ffDstDir
+            foreach ($ffFile in @('config.jsonc', 'pond-butterfly.txt')) {
+                $sf = Join-Path $ffSrcDir $ffFile
+                $df = Join-Path $ffDstDir $ffFile
+                if (Test-Path -LiteralPath $sf) {
+                    Backup-Path -TargetPath $df -RelativeName "fastfetch\$ffFile"
+                    Write-Utf8NoBom -Path $df -Content (Read-Utf8Text -Path $sf)
+                }
+            }
+            Write-Host "  [OK] Fastfetch -> $ffDstDir" -ForegroundColor Green
+            [void]$summary.Add("[OK] Fastfetch config and Pond butterfly logo deployed to $ffDstDir")
+        }
+    }
+
+    # 13. btop
+    if ($selectedKeys -contains 'btop') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Deploying btop' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        $btopSrc = Join-Path $RepoRoot 'btop\btop.conf'
+        if (Test-Path -LiteralPath $btopSrc) {
+            $btopContent = Read-Utf8Text -Path $btopSrc
+            $btopDstDir = Find-BtopConfigDir
+            if ($null -ne $btopDstDir) {
+                $btopDst = Join-Path $btopDstDir 'btop.conf'
+                Backup-Path -TargetPath $btopDst -RelativeName 'btop\btop.conf'
+                Write-Utf8NoBom -Path $btopDst -Content $btopContent
+
+                # Keep Scoop current\btop.conf synced if separate from persist\btop
+                $scoopCurrent = Join-Path $UserProfile 'scoop\apps\btop\current\btop.conf'
+                if (($btopDstDir -ieq (Join-Path $UserProfile 'scoop\persist\btop')) -and (Test-Path -LiteralPath $scoopCurrent)) {
+                    $hPersist = (Get-FileHash -LiteralPath $btopDst).Hash
+                    $hCurrent = (Get-FileHash -LiteralPath $scoopCurrent).Hash
+                    if ($hPersist -ne $hCurrent) {
+                        Write-Utf8NoBom -Path $scoopCurrent -Content $btopContent
+                    }
+                }
+                Write-Host "  [OK] btop -> $btopDst" -ForegroundColor Green
+                [void]$summary.Add("[OK] btop config deployed to $btopDst")
+            } else {
+                $fallbackDir = Join-Path $UserProfile '.config\btop'
+                $fallbackDst = Join-Path $fallbackDir 'btop.conf'
+                Ensure-Dir -Path $fallbackDir
+                Write-Utf8NoBom -Path $fallbackDst -Content $btopContent
+                Write-Host "  [OK] btop -> $fallbackDst (fallback)" -ForegroundColor Green
+                [void]$summary.Add("[INFO] btop4win executable not found; saved btop.conf to $fallbackDst. Install 'aristocratos.btop4win' (or 'scoop install btop') and re-run '.\install.ps1 -Only btop -SkipApps'.")
+            }
         }
     }
 

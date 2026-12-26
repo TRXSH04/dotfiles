@@ -3,8 +3,9 @@
     Exports local Windows desktop configs into this dotfiles repository.
 .DESCRIPTION
     Copies and sanitizes GlazeWM, YASB, Flow Launcher, Everything, Windhawk, Spicetify,
-    Wallpapers, PowerShell + Oh My Posh, Windows Terminal, and Zen Browser
-    (customizations only) from the current user profile into the repository directory.
+    Wallpapers, PowerShell + Oh My Posh, Windows Terminal, Zen Browser
+    (customizations only), Fastfetch, and btop from the current user profile into
+    the repository directory.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 #>
 
@@ -159,6 +160,29 @@ function Find-ZenProfileDir {
         $fallback = Get-ChildItem -LiteralPath $profilesDir -Directory -Filter '*.Default*' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($null -ne $fallback) {
             return $fallback.FullName
+        }
+    }
+    return $null
+}
+
+function Find-BtopConfigFile {
+    $candidates = @(
+        (Join-Path $UserProfile 'scoop\persist\btop\btop.conf'),
+        (Join-Path $UserProfile 'scoop\apps\btop\current\btop.conf'),
+        (Join-Path $UserProfile '.config\btop\btop.conf')
+    )
+    foreach ($p in $candidates) {
+        if (Test-Path -LiteralPath $p) {
+            return $p
+        }
+    }
+    $wingetPkgs = Join-Path $LocalAppData 'Microsoft\WinGet\Packages'
+    if (Test-Path -LiteralPath $wingetPkgs) {
+        $match = Get-ChildItem -LiteralPath $wingetPkgs -Directory -Filter 'aristocratos.btop4win*' -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Filter 'btop.conf' -ErrorAction SilentlyContinue } |
+            Select-Object -First 1
+        if ($null -ne $match) {
+            return $match.FullName
         }
     }
     return $null
@@ -646,6 +670,42 @@ if ($null -ne $zenProfile -and (Test-Path -LiteralPath $zenProfile)) {
     Write-Host "  [OK] Zen Browser (customizations only, $($activeModIds.Count) mods) -> zen\" -ForegroundColor Green
 } else {
     Write-Warning "Zen Browser profile not found."
+}
+
+# ==============================================================================
+# 11. Fastfetch
+# ==============================================================================
+$ffSrcDir = Join-Path $UserProfile '.config\fastfetch'
+$ffDstDir = Join-Path $RepoRoot 'fastfetch'
+if (Test-Path -LiteralPath $ffSrcDir) {
+    $ffExported = 0
+    foreach ($ffFile in @('config.jsonc', 'pond-butterfly.txt')) {
+        $srcFile = Join-Path $ffSrcDir $ffFile
+        if (Test-Path -LiteralPath $srcFile) {
+            Ensure-Dir -Path $ffDstDir
+            Write-Utf8NoBom -Path (Join-Path $ffDstDir $ffFile) -Content (Read-Utf8Text -Path $srcFile)
+            $ffExported++
+        }
+    }
+    if ($ffExported -gt 0) {
+        Write-Host "  [OK] Fastfetch ($ffExported files) -> fastfetch\" -ForegroundColor Green
+    } else {
+        Write-Warning "No Fastfetch config files found in $ffSrcDir"
+    }
+} else {
+    Write-Warning "Fastfetch config directory not found at $ffSrcDir"
+}
+
+# ==============================================================================
+# 12. btop
+# ==============================================================================
+$btopSrc = Find-BtopConfigFile
+$btopDst = Join-Path $RepoRoot 'btop\btop.conf'
+if ($null -ne $btopSrc -and (Test-Path -LiteralPath $btopSrc)) {
+    Write-Utf8NoBom -Path $btopDst -Content (Read-Utf8Text -Path $btopSrc)
+    Write-Host "  [OK] btop -> btop\btop.conf" -ForegroundColor Green
+} else {
+    Write-Warning "btop.conf not found."
 }
 
 Write-Host "Export complete." -ForegroundColor Cyan

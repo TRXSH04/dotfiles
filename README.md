@@ -22,6 +22,8 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 - **Everything** — `everything/Everything.ini` (voidtools search backend, auto-wired to Flow Launcher)
 - **PowerShell 7 + Oh My Posh** — `powershell/` (profile, `tokyonight_storm.omp.json`, `eza`, `fzf` + `PSFzf`, `sync-dots`)
 - **Windows Terminal** — `windows-terminal/settings.json` (`TokyoNightStorm`, acrylic, JetBrainsMono Nerd Font)
+- **Fastfetch** — `fastfetch/` (Pond Linux butterfly logo + 3-group tree layout)
+- **btop** — `btop/btop.conf` (follows terminal theme, transparent, rounded braille graphs)
 - **Windhawk** — `windhawk/mods.json` (10 mods + settings)
 - **Spicetify** — `spicetify/` (`config-xpui.ini`, `Hazy` theme)
 - **Wallpapers** — `wallpapers/` (34 images)
