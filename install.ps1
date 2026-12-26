@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Interactive installer for TRXSH04 Windows dotfiles.
 .DESCRIPTION
@@ -1407,7 +1407,7 @@ try {
         if ($selectedKeys -contains 'spicetify') {
             $storeSpotify = Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue
             if ($null -ne $storeSpotify) {
-                Write-Warning "Microsoft Store version of Spotify detected (SpotifyAB.SpotifyMusic). Spicetify does NOT support the Store version — please uninstall it and use the website version."
+                Write-Warning "Microsoft Store version of Spotify detected (SpotifyAB.SpotifyMusic). Spicetify does NOT support the Store version -- please uninstall it and use the website version."
                 [void]$summary.Add("[WARN] Microsoft Store Spotify detected; uninstall it so Spicetify can patch the website version.")
             }
 
