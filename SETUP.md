@@ -139,11 +139,11 @@ If you declined the UAC prompt or ran offline, re-run the installer selecting **
 
 ## 6. How to Roll Back (Undo)
 
-Every file overwritten by `install.ps1` is backed up to:
+Every file, taskbar pin set, and Windows UI tweak modified by `install.ps1` is backed up to `~/.dotfiles-backup/<yyyyMMdd-HHmmss>/` with an exact `manifest.json`.
 
-```
-~/.dotfiles-backup/<yyyyMMdd-HHmmss>/
-```
-
-- **Configs:** Copy any original file back from its matching subfolder inside `~/.dotfiles-backup/<timestamp>/`.
-- **Taskbar pins:** Copy `taskbar\UserPinnedTaskBar\*` back into `%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar`, double-click `taskbar\Taskband.reg`, and restart `explorer.exe`.
+- **One-command rollback (recommended):**
+  ```powershell
+  restore-dots              # interactive picker (or: .\install.ps1 -Rollback)
+  restore-dots latest       # restore the most recent backup right away
+  ```
+- **Manual fallback:** Copy any original file back from its matching subfolder inside `~/.dotfiles-backup/<timestamp>/`, and for taskbar pins double-click `taskbar\Taskband.reg` and restart `explorer.exe`.

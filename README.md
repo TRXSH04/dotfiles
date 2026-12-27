@@ -15,7 +15,7 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 The interactive chooser groups components into **Desktop & Launcher**, **Terminal & Shell**, and **Apps & Extras**, shows instant `[installed]` / `[new]` status, highlights cross-component notes (e.g. YASB auto-hiding `agy_usage` when Antigravity isn't selected), and supports **1–4 quick presets**:
 
 - `[1]` **Core Rice** — main desktop, terminal, Windhawk, Spicetify & wallpapers
-- `[2]` **Full Everything** — all 16 components
+- `[2]` **Full Everything** — all 17 components
 - `[3]` **Terminal Stack** — PowerShell 7 + Oh My Posh, Windows Terminal, Fastfetch & btop
 - `[4]` **Configs Only** — deploys configs without downloading apps
 
@@ -31,15 +31,15 @@ At the end of every run, the installer generates a personalized interactive chec
 ## Included
 
 ### Desktop & Launcher
-- **GlazeWM** — `glazewm/config.yaml` (+ auto-installs **GlazeTiler**, maps `alt+x` to `wt` when `wtd` isn't installed, ignores Flow Launcher & YASB, floats utility/dialog apps centered, live-reloads if running)
-- **YASB** — `yasb/` (config, styles, Antigravity usage widget + Python/`PyQt6`; auto-hides `agy_usage` if Antigravity isn't installed)
-- **Flow Launcher** — `flow-launcher/` (settings, `tb.xaml` theme, 5 plugins auto-installed)
+- **GlazeWM** — `glazewm/config.yaml` (+ auto-installs **GlazeTiler**, registers login auto-start, maps `alt+x` to `wt` when `wtd` isn't installed, ignores Flow Launcher & YASB, floats utility/dialog apps centered, live-reloads if running)
+- **YASB** — `yasb/` (config, styles, Antigravity usage widget + Python/`PyQt6`; registers login auto-start, auto-hides `agy_usage` if Antigravity isn't installed)
+- **Flow Launcher** — `flow-launcher/` (settings, `tb.xaml` theme, registers login auto-start, 5 plugins auto-installed)
 - **Everything** — `everything/Everything.ini` (wired to Flow Launcher's Path & Content search, keeping Index on Windows Index)
 - **Windhawk** — `windhawk/mods.json` (10 precompiled mods + full HKLM settings, auto-installed & reused on re-runs)
 - **Wallpapers** — `wallpapers/` (39 compressed JPEGs, ~12 MB total, max 2560px — no separate release download needed; originals in `~/Wallpapers` stay untouched)
 
 ### Terminal & Shell
-- **PowerShell 7 + Oh My Posh** — `powershell/` (guarded profile, `tokyonight_storm.omp.json`, `eza`, `fzf` + `PSFzf`, `sync-dots`, `update-dots`, `dot-doctor`, responsive `fastfetch` wrapper)
+- **PowerShell 7 + Oh My Posh** — `powershell/` (guarded profile, `tokyonight_storm.omp.json`, `eza`, `fzf` + `PSFzf`, `sync-dots`, `update-dots`, `restore-dots`, `dot-doctor`, responsive `fastfetch` wrapper)
 - **Windows Terminal** — `windows-terminal/settings.json` (`TokyoNightStorm`, acrylic, JetBrainsMono Nerd Font; auto-detects `pwsh.exe` or falls back to Windows PowerShell)
 - **Fastfetch** — `fastfetch/` (transparent Sixel Pond butterfly `pond-butterfly.sixel` + compact side-by-side `pond-butterfly-sm.sixel` + `pond-butterfly.png` & Braille fallback `pond-butterfly.txt`, GlazeWM detection, aligned 3-group TokyoNight layout)
 - **btop** — `btop/btop.conf` (follows terminal theme, transparent, rounded Braille graphs)
@@ -51,6 +51,7 @@ At the end of every run, the installer generates a personalized interactive chec
 - **Argus** *(optional)* — installs `Ray-lea.Argus` via winget (modern Rust Task Manager)
 - **ZapFast** *(optional)* — installs latest Windows MSI from `crmne/zapfast` (native Rust WhatsApp client)
 - **Clean Taskbar** *(optional)* — backs up pins & `Taskband.reg`, unpins taskbar apps, and hides Widgets/Chat/Task View
+- **Windows UI Tweaks** *(optional)* — enables Dark Mode and Explorer file extensions, disables Snap Assist (so it never fights GlazeWM) and Bing Start search; snapshots HKCU keys for one-command rollback
 
 <details>
 <summary>Keybinds Cheatsheet</summary>
@@ -81,6 +82,8 @@ At the end of every run, the installer generates a personalized interactive chec
 ```powershell
 # Installer flags
 .\install.ps1 -Check                      # fast local health check (no downloads)
+.\install.ps1 -Rollback                   # interactive backup rollback (no downloads)
+.\install.ps1 -Rollback -BackupId latest  # restore the newest backup immediately
 .\install.ps1 -All                        # install apps + all configs
 .\install.ps1 -Only glazewm,yasb -SkipApps
 .\install.ps1 -Only windhawk -SkipApps    # single UAC prompt if not Admin
@@ -90,6 +93,7 @@ At the end of every run, the installer generates a personalized interactive chec
 dot-doctor                                # check every app, service, config & Windhawk mod
 update-dots                               # pull latest dotfiles & re-apply configs (no app installs)
 update-dots -Only fastfetch               # re-apply one component
+restore-dots                              # restore a timestamped backup in one command
 sync-dots "Your note"                     # export + commit + push changes (owner machine)
 ```
 </details>

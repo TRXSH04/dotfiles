@@ -137,3 +137,25 @@ function update-dots {
         }
     }
 }
+
+# 9. Dotfiles Rollback (stellt ein Backup aus ~/.dotfiles-backup wieder her)
+function restore-dots {
+    param([string]$BackupId = '')
+    $localInstaller = Join-Path $HOME 'dotfiles\install.ps1'
+    $params = @{ Rollback = $true }
+    if (-not [string]::IsNullOrWhiteSpace($BackupId)) { $params['BackupId'] = $BackupId }
+    if (Test-Path -LiteralPath $localInstaller) {
+        & $localInstaller @params
+        return
+    }
+    $tmp = Join-Path $env:TEMP ("trxsh04-rollback-" + [guid]::NewGuid().ToString('N') + '.ps1')
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1' -OutFile $tmp -UseBasicParsing
+        & $tmp @params
+    } finally {
+        if (Test-Path -LiteralPath $tmp) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
+    }
+}

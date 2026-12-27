@@ -11,14 +11,15 @@
     Windows Terminal, Fastfetch (Pond butterfly), btop (terminal theme), Windhawk
     mod settings, Spicetify, Wallpapers, optional Zen Browser (customizations only -
     no pins, tabs, or personal data), optional Google Antigravity, optional Argus
-    (Task Manager), optional ZapFast (WhatsApp), and optional Clean Taskbar
+    (Task Manager), optional ZapFast (WhatsApp), optional Clean Taskbar,
+    and optional Windows UI Tweaks
     with automatic path templating for the current Windows user.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 .PARAMETER All
-    Non-interactive mode: select all 16 components (and install apps unless -SkipApps is set).
+    Non-interactive mode: select all 17 components (and install apps unless -SkipApps is set).
 .PARAMETER Only
     Non-interactive mode: install only the specified components
-    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, fastfetch, btop, windhawk, spicetify, wallpapers, zen, antigravity, argus, zapfast, taskbar).
+    (glazewm, yasb, flow-launcher, everything, powershell, windows-terminal, fastfetch, btop, windhawk, spicetify, wallpapers, zen, antigravity, argus, zapfast, taskbar, ui-tweaks).
 .PARAMETER InstallApps
     Enable installing missing apps and fonts.
 .PARAMETER SkipApps
@@ -27,6 +28,10 @@
     Do not back up existing configuration files before overwriting.
 .PARAMETER Check
     Run a fast local health check (dot-doctor) without modifying files or downloading the repo.
+.PARAMETER Rollback
+    Restore a previous backup from ~/.dotfiles-backup (no downloads required).
+.PARAMETER BackupId
+    Optional backup timestamp folder name (or 'latest') to use with -Rollback.
 #>
 
 [CmdletBinding()]
@@ -36,7 +41,9 @@ param(
     [switch]$InstallApps,
     [switch]$SkipApps,
     [switch]$NoBackup,
-    [switch]$Check
+    [switch]$Check,
+    [switch]$Rollback,
+    [string]$BackupId = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,7 +55,7 @@ $UserProfileSlash = $UserProfile -replace '\\', '/'
 $AppData = $env:APPDATA.TrimEnd('\')
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $BackupRoot = Join-Path $UserProfile ".dotfiles-backup\$Timestamp"
-$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'fastfetch', 'btop', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity', 'argus', 'zapfast', 'taskbar')
+$ValidComponents = @('glazewm', 'yasb', 'flow-launcher', 'everything', 'powershell', 'windows-terminal', 'fastfetch', 'btop', 'windhawk', 'spicetify', 'wallpapers', 'zen', 'antigravity', 'argus', 'zapfast', 'taskbar', 'ui-tweaks')
 
 function Write-Utf8NoBom {
     param(
@@ -96,10 +103,59 @@ function Backup-Path {
     $destParent = Split-Path -Path $dest -Parent
     Ensure-Dir -Path $destParent
 
-    if (Test-Path -LiteralPath $TargetPath -PathType Container) {
+    $isDir = Test-Path -LiteralPath $TargetPath -PathType Container
+    if ($isDir) {
         Copy-Item -LiteralPath $TargetPath -Destination $dest -Recurse -Force
     } else {
         Copy-Item -LiteralPath $TargetPath -Destination $dest -Force
+    }
+
+    # Record exact target path in manifest.json so -Rollback restores verbatim
+    try {
+        $manifestPath = Join-Path $BackupRoot 'manifest.json'
+        $entries = New-Object System.Collections.Generic.List[object]
+        if (Test-Path -LiteralPath $manifestPath) {
+            $existing = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $manifestPath))
+            foreach ($ex in $existing) {
+                if ($null -ne $ex -and ([string]$ex.RelativeName) -ne $RelativeName) {
+                    [void]$entries.Add($ex)
+                }
+            }
+        }
+        [void]$entries.Add([PSCustomObject]@{
+            RelativeName = $RelativeName
+            TargetPath   = $TargetPath
+            IsDir        = [bool]$isDir
+        })
+        $json = ConvertTo-Json -InputObject @($entries.ToArray()) -Depth 5
+        Write-Utf8NoBom -Path $manifestPath -Content $json
+    } catch { }
+}
+
+function Test-RunStartupRegistered {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $hklmVal = Get-ItemProperty -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name $Name -ErrorAction SilentlyContinue
+    $hkcuVal = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name $Name -ErrorAction SilentlyContinue
+    return (($null -ne $hklmVal) -or ($null -ne $hkcuVal))
+}
+
+function Register-RunStartup {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][string]$Command
+    )
+    if (Test-RunStartupRegistered -Name $Name) {
+        return $false
+    }
+    try {
+        $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        if (-not (Test-Path -LiteralPath $runKey)) {
+            New-Item -Path $runKey -Force | Out-Null
+        }
+        Set-ItemProperty -Path $runKey -Name $Name -Value $Command -ErrorAction Stop
+        return $true
+    } catch {
+        return $false
     }
 }
 
@@ -1531,6 +1587,9 @@ function Test-ComponentInstalledQuick {
         'taskbar' {
             return 'action'
         }
+        'ui-tweaks' {
+            return 'action'
+        }
     }
     return 'new'
 }
@@ -1573,6 +1632,9 @@ function Get-ComponentDependencyHint {
         }
         'taskbar' {
             return 'Note: Backs up pins first; Windows 11 may require toggling Widgets manually.'
+        }
+        'ui-tweaks' {
+            return 'Note: Dark Mode, file extensions, Snap Assist off (fits GlazeWM), Bing search off.'
         }
     }
     return ''
@@ -1703,6 +1765,9 @@ function Write-InteractiveChecklistMd {
     }
     if ($SelectedKeys -contains 'taskbar') {
         [void]$lines.Add('- [ ] **Clean Taskbar:** Confirm pinned icons are gone and Widgets/Chat/Task View are hidden.')
+    }
+    if ($SelectedKeys -contains 'ui-tweaks') {
+        [void]$lines.Add('- [ ] **Windows UI Tweaks:** Confirm Dark Mode, Explorer file extensions, Snap Assist off, and Bing search off (undo anytime with `restore-dots`).')
     }
     if ($SelectedKeys -contains 'wallpapers') {
         [void]$lines.Add('- [ ] **Wallpapers:** Confirm images are in `~/Wallpapers`.')
@@ -2045,7 +2110,7 @@ function Show-InteractiveMenu {
             $boxW = [Math]::Max(58, $winW - 2)
         }
         $winH = [Console]::WindowHeight
-        if ($winH -gt 0 -and $winH -lt 34) {
+        if ($winH -gt 0 -and $winH -lt 36) {
             $useGrouped = $false
         }
     } catch {
@@ -2218,7 +2283,12 @@ function Invoke-DotfilesDoctor {
     $glazeRun = $null -ne (Get-Process -Name 'glazewm' -ErrorAction SilentlyContinue | Select-Object -First 1)
     if (($glazeExe -or $glazeCmd) -and $glazeCfg) {
         $runTxt = if ($glazeRun) { 'running' } else { 'not running' }
-        & $record 'OK' 'GlazeWM' "installed, config present ($runTxt)" ''
+        $autoTxt = if (Test-RunStartupRegistered -Name 'GlazeWM') { 'autostart' } else { 'no autostart' }
+        if ($autoTxt -eq 'no autostart') {
+            & $record 'WARN' 'GlazeWM' "installed, config present ($runTxt, $autoTxt)" 'Run: .\install.ps1 -Only glazewm -SkipApps'
+        } else {
+            & $record 'OK' 'GlazeWM' "installed, config present ($runTxt, $autoTxt)" ''
+        }
     } elseif ($glazeExe -or $glazeCmd) {
         & $record 'WARN' 'GlazeWM' 'installed, config missing' 'Run: .\install.ps1 -Only glazewm -SkipApps'
     } else {
@@ -2250,7 +2320,12 @@ function Invoke-DotfilesDoctor {
         }
     }
     if ($yasbInstalled -and $yasbCfg -and $hasPyQt6) {
-        & $record 'OK' 'YASB' 'installed, config present, PyQt6 ready' ''
+        $yasbAuto = Test-RunStartupRegistered -Name 'YASB'
+        if ($yasbAuto) {
+            & $record 'OK' 'YASB' 'installed, config present, PyQt6 ready (autostart)' ''
+        } else {
+            & $record 'WARN' 'YASB' 'installed, config present, PyQt6 ready (no autostart)' 'Run: .\install.ps1 -Only yasb -SkipApps'
+        }
     } elseif ($yasbInstalled -and $yasbCfg) {
         & $record 'WARN' 'YASB' 'installed, PyQt6 missing (needed for agy popup)' 'Run: pip install PyQt6'
     } elseif ($yasbInstalled) {
@@ -2262,7 +2337,12 @@ function Invoke-DotfilesDoctor {
     $flExe = Find-FlowLauncherExe
     $flCfg = Test-Path -LiteralPath (Join-Path $AppData 'FlowLauncher\Settings\Settings.json')
     if ($flExe -and $flCfg) {
-        & $record 'OK' 'Flow Launcher' 'installed, Settings.json present' ''
+        $flAuto = Test-RunStartupRegistered -Name 'Flow.Launcher'
+        if ($flAuto) {
+            & $record 'OK' 'Flow Launcher' 'installed, Settings.json present (autostart)' ''
+        } else {
+            & $record 'WARN' 'Flow Launcher' 'installed, Settings.json present (no autostart)' 'Run: .\install.ps1 -Only flow-launcher -SkipApps'
+        }
     } elseif ($flExe) {
         & $record 'WARN' 'Flow Launcher' 'installed, Settings.json missing' 'Run: .\install.ps1 -Only flow-launcher -SkipApps'
     } else {
@@ -2472,6 +2552,239 @@ function Invoke-DotfilesDoctor {
     Write-Host ""
 }
 
+function Get-LegacyBackupTarget {
+    param([Parameter(Mandatory = $true)][string]$RelativeName)
+    $rel = $RelativeName.Replace('/', '\')
+    if ($rel -eq 'glazewm\config.yaml') { return (Join-Path $UserProfile '.glzr\glazewm\config.yaml') }
+    if ($rel -like 'yasb\*') { return (Join-Path $UserProfile ('.config\' + $rel)) }
+    if ($rel -eq 'everything\Everything.ini') { return (Join-Path $AppData 'Everything\Everything.ini') }
+    if ($rel -like 'flow-launcher\*') { return (Join-Path $AppData ('FlowLauncher\' + $rel.Substring(14))) }
+    if ($rel -like 'spicetify\*') { return (Join-Path $AppData ('spicetify\' + $rel.Substring(10))) }
+    if ($rel -eq 'powershell\Microsoft.PowerShell_profile.ps1') { return (Join-Path $UserProfile 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1') }
+    if ($rel -eq 'powershell\tokyonight_storm.omp.json') { return (Join-Path $UserProfile 'tokyonight_storm.omp.json') }
+    if ($rel -eq 'powershell\.omp.ps1') { return (Join-Path $UserProfile '.omp.ps1') }
+    if ($rel -eq 'windows-terminal\settings.json') { return (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json') }
+    if ($rel -like 'fastfetch\*') { return (Join-Path $UserProfile ('.config\' + $rel)) }
+    if ($rel -eq 'btop\btop.conf') {
+        $bd = Find-BtopConfigDir
+        if ($bd) { return (Join-Path $bd 'btop.conf') }
+        return $null
+    }
+    if ($rel -like 'zen\*') {
+        $zp = Find-ZenProfileDir
+        if ($zp) { return (Join-Path $zp $rel.Substring(4)) }
+        return $null
+    }
+    if ($rel -eq 'taskbar\UserPinnedTaskBar') {
+        return (Join-Path $AppData 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar')
+    }
+    return $null
+}
+
+function Invoke-DotfilesRollback {
+    param([string]$BackupId = '')
+
+    $backupsBase = Join-Path $UserProfile '.dotfiles-backup'
+    if (-not (Test-Path -LiteralPath $backupsBase)) {
+        Write-Host "No backups found at $backupsBase." -ForegroundColor Yellow
+        return
+    }
+    $dirs = @(Get-ChildItem -LiteralPath $backupsBase -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
+    if ($dirs.Count -eq 0) {
+        Write-Host "No backup folders found in $backupsBase." -ForegroundColor Yellow
+        return
+    }
+
+    $chosen = $null
+    if (-not [string]::IsNullOrWhiteSpace($BackupId)) {
+        if ($BackupId.ToLowerInvariant() -eq 'latest') {
+            $chosen = $dirs[0]
+        } else {
+            $chosen = $dirs | Where-Object { $_.Name -eq $BackupId } | Select-Object -First 1
+            if ($null -eq $chosen) {
+                Write-Host "Backup '$BackupId' not found in $backupsBase." -ForegroundColor Red
+                Write-Host ("Available backups: " + (($dirs | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor DarkGray
+                return
+            }
+        }
+    } else {
+        Write-Host ""
+        Write-Host "============================================================================" -ForegroundColor DarkCyan
+        Write-Host "  TRXSH04 DOTFILES ROLLBACK" -ForegroundColor Cyan
+        Write-Host "============================================================================" -ForegroundColor DarkCyan
+        Write-Host ""
+        for ($i = 0; $i -lt $dirs.Count; $i++) {
+            $d = $dirs[$i]
+            $subNames = @(Get-ChildItem -LiteralPath $d.FullName -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            $fileCnt = @(Get-ChildItem -LiteralPath $d.FullName -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'manifest.json' }).Count
+            $tag = if ($i -eq 0) { ' [latest]' } else { '' }
+            Write-Host ("  [{0}] {1}{2}  ({3} file(s): {4})" -f ($i + 1), $d.Name, $tag, $fileCnt, ($subNames -join ', ')) -ForegroundColor White
+        }
+        Write-Host ""
+        $choice = Read-Host "Select backup number to restore (or 'q' to cancel)"
+        if ([string]::IsNullOrWhiteSpace($choice) -or $choice.Trim().ToLowerInvariant() -eq 'q') {
+            Write-Host "Rollback cancelled." -ForegroundColor Yellow
+            return
+        }
+        $idx = 0
+        if (-not [int]::TryParse($choice.Trim(), [ref]$idx) -or $idx -lt 1 -or $idx -gt $dirs.Count) {
+            Write-Host "Invalid selection '$choice'." -ForegroundColor Red
+            return
+        }
+        $chosen = $dirs[$idx - 1]
+    }
+
+    Write-Host ""
+    Write-Host "Restoring backup: $($chosen.FullName)" -ForegroundColor Cyan
+    $restoredCount = 0
+    $failedCount = 0
+    $restartExplorer = $false
+    $handledRels = @{}
+
+    # 1. Restore items recorded in manifest.json (exact paths)
+    $manifestPath = Join-Path $chosen.FullName 'manifest.json'
+    if (Test-Path -LiteralPath $manifestPath) {
+        $entries = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $manifestPath))
+        foreach ($ent in $entries) {
+            if ($null -eq $ent -or [string]::IsNullOrWhiteSpace([string]$ent.RelativeName) -or [string]::IsNullOrWhiteSpace([string]$ent.TargetPath)) { continue }
+            $rel = ([string]$ent.RelativeName).Replace('/', '\')
+            $handledRels[$rel.ToLowerInvariant()] = $true
+            $srcItem = Join-Path $chosen.FullName $rel
+            $dstItem = [string]$ent.TargetPath
+            if (-not (Test-Path -LiteralPath $srcItem)) { continue }
+            try {
+                if ([bool]$ent.IsDir -or (Test-Path -LiteralPath $srcItem -PathType Container)) {
+                    Ensure-Dir -Path $dstItem
+                    Copy-Item -Path (Join-Path $srcItem '*') -Destination $dstItem -Recurse -Force -ErrorAction Stop
+                } else {
+                    Ensure-Dir -Path (Split-Path -Path $dstItem -Parent)
+                    Copy-Item -LiteralPath $srcItem -Destination $dstItem -Force -ErrorAction Stop
+                }
+                Write-Host "  [OK] $rel -> $dstItem" -ForegroundColor Green
+                $restoredCount++
+                if ($rel -like 'taskbar\*') { $restartExplorer = $true }
+            } catch {
+                Write-Warning "Failed to restore $rel : $($_.Exception.Message)"
+                $failedCount++
+            }
+        }
+    }
+
+    # 2. Fallback for legacy backups without manifest.json
+    $taskbarDir = Join-Path $chosen.FullName 'taskbar\UserPinnedTaskBar'
+    if ((Test-Path -LiteralPath $taskbarDir) -and -not $handledRels.ContainsKey('taskbar\userpinnedtaskbar')) {
+        $dstTb = Get-LegacyBackupTarget -RelativeName 'taskbar\UserPinnedTaskBar'
+        if ($dstTb) {
+            try {
+                Ensure-Dir -Path $dstTb
+                Copy-Item -Path (Join-Path $taskbarDir '*') -Destination $dstTb -Recurse -Force -ErrorAction Stop
+                Write-Host "  [OK] taskbar\UserPinnedTaskBar -> $dstTb" -ForegroundColor Green
+                $restoredCount++
+                $restartExplorer = $true
+            } catch {
+                Write-Warning "Failed to restore taskbar pins: $($_.Exception.Message)"
+                $failedCount++
+            }
+        }
+    }
+
+    $allFiles = @(Get-ChildItem -LiteralPath $chosen.FullName -Recurse -File -ErrorAction SilentlyContinue)
+    foreach ($f in $allFiles) {
+        $rel = $f.FullName.Substring($chosen.FullName.Length).TrimStart('\')
+        $relLow = $rel.ToLowerInvariant()
+        if ($relLow -eq 'manifest.json' -or $relLow -eq 'taskbar\taskband.reg' -or $relLow -eq 'ui-tweaks\backup.json') { continue }
+        if ($relLow -like 'taskbar\userpinnedtaskbar\*') { continue }
+        if ($handledRels.ContainsKey($relLow)) { continue }
+        $skipHandledDir = $false
+        foreach ($hk in $handledRels.Keys) {
+            if ($relLow.StartsWith($hk + '\')) { $skipHandledDir = $true; break }
+        }
+        if ($skipHandledDir) { continue }
+
+        $dstPath = Get-LegacyBackupTarget -RelativeName $rel
+        if ([string]::IsNullOrWhiteSpace($dstPath)) {
+            Write-Host "  [SKIP] Unknown legacy target for $rel" -ForegroundColor DarkGray
+            continue
+        }
+        try {
+            Ensure-Dir -Path (Split-Path -Path $dstPath -Parent)
+            Copy-Item -LiteralPath $f.FullName -Destination $dstPath -Force -ErrorAction Stop
+            Write-Host "  [OK] $rel -> $dstPath" -ForegroundColor Green
+            $restoredCount++
+        } catch {
+            Write-Warning "Failed to restore $rel : $($_.Exception.Message)"
+            $failedCount++
+        }
+    }
+
+    # 3. Restore Taskband.reg if backed up
+    $tbReg = Join-Path $chosen.FullName 'taskbar\Taskband.reg'
+    if (Test-Path -LiteralPath $tbReg) {
+        try {
+            $prev = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                & reg.exe import $tbReg 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "  [OK] Imported taskbar\Taskband.reg" -ForegroundColor Green
+                    $restoredCount++
+                    $restartExplorer = $true
+                } else {
+                    Write-Warning "reg import Taskband.reg exited with code $LASTEXITCODE"
+                    $failedCount++
+                }
+            } finally {
+                $ErrorActionPreference = $prev
+            }
+        } catch {
+            Write-Warning "Failed to import Taskband.reg: $($_.Exception.Message)"
+            $failedCount++
+        }
+    }
+
+    # 4. Restore Windows UI Tweaks registry snapshot if backed up
+    $uiSnapPath = Join-Path $chosen.FullName 'ui-tweaks\backup.json'
+    if (Test-Path -LiteralPath $uiSnapPath) {
+        try {
+            $snaps = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $uiSnapPath))
+            foreach ($s in $snaps) {
+                if ($null -eq $s -or [string]::IsNullOrWhiteSpace([string]$s.Path) -or [string]::IsNullOrWhiteSpace([string]$s.Name)) { continue }
+                try {
+                    if ([bool]$s.Existed) {
+                        if (-not (Test-Path -LiteralPath ([string]$s.Path))) {
+                            New-Item -Path ([string]$s.Path) -Force | Out-Null
+                        }
+                        New-ItemProperty -Path ([string]$s.Path) -Name ([string]$s.Name) -Value $s.Value -PropertyType ([string]$s.Type) -Force -ErrorAction Stop | Out-Null
+                    } elseif (Test-Path -LiteralPath ([string]$s.Path)) {
+                        Remove-ItemProperty -Path ([string]$s.Path) -Name ([string]$s.Name) -ErrorAction SilentlyContinue
+                    }
+                    Write-Host "  [OK] UI tweak restored: $($s.Name)" -ForegroundColor Green
+                    $restoredCount++
+                    $restartExplorer = $true
+                } catch {
+                    Write-Warning "Could not restore UI tweak $($s.Name): $($_.Exception.Message)"
+                    $failedCount++
+                }
+            }
+        } catch {
+            Write-Warning "Could not read ui-tweaks\backup.json: $($_.Exception.Message)"
+            $failedCount++
+        }
+    }
+
+    if ($restartExplorer) {
+        Write-Host "  [INFO] Restarting Explorer to apply restored taskbar/UI settings..." -ForegroundColor DarkGray
+        Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1200
+        if (@(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue).Count -eq 0) {
+            Start-Process -FilePath 'explorer.exe' | Out-Null
+        }
+    }
+
+    Write-Host ""
+    Write-Host "Rollback complete: $restoredCount restored, $failedCount failed." -ForegroundColor Cyan
+}
+
 # ==============================================================================
 # Determine RepoRoot (local clone vs remote zip)
 # ==============================================================================
@@ -2482,6 +2795,10 @@ $RepoRoot = $null
 try {
     if ($Check) {
         Invoke-DotfilesDoctor
+        return
+    }
+    if ($Rollback) {
+        Invoke-DotfilesRollback -BackupId $BackupId
         return
     }
     if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot) -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'glazewm\config.yaml'))) {
@@ -2714,6 +3031,17 @@ try {
             Configs        = 'Backs up pins & Taskband.reg before clearing'
             InstalledState = 'action'
             Selected       = $false
+        },
+        [PSCustomObject]@{
+            Key            = 'ui-tweaks'
+            Name           = 'Windows UI Tweaks'
+            Category       = 'Apps & Extras'
+            Tag            = '[optional]'
+            Summary        = 'Dark Mode, file extensions, Snap Assist & Bing search off'
+            Downloads      = @()
+            Configs        = 'Snapshots HKCU keys so -Rollback restores them'
+            InstalledState = 'action'
+            Selected       = $false
         }
     )
 
@@ -2880,6 +3208,17 @@ try {
                 [void]$summary.Add("[INFO] Custom 'wtd' not found; mapped GlazeWM alt+x to stock 'wt'.")
             }
             Write-Utf8NoBom -Path $dst -Content $rendered
+            $gwStartupExe = Join-Path $env:ProgramFiles 'glzr.io\GlazeWM\glazewm.exe'
+            if (-not (Test-Path -LiteralPath $gwStartupExe)) {
+                $gwFound = Get-Command glazewm.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($null -ne $gwFound) { $gwStartupExe = $gwFound.Source }
+            }
+            if (Test-Path -LiteralPath $gwStartupExe) {
+                if (Register-RunStartup -Name 'GlazeWM' -Command ('"' + $gwStartupExe + '"')) {
+                    Write-Host "  [INFO] Registered GlazeWM to auto-start on login." -ForegroundColor DarkGray
+                    [void]$summary.Add("[OK] Registered GlazeWM login auto-start.")
+                }
+            }
             $gwProcs = @(Get-Process -Name 'glazewm' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq [System.Diagnostics.Process]::GetCurrentProcess().SessionId })
             if ($gwProcs.Count -gt 0) {
                 $gwExe = Get-Command glazewm.exe -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -2963,6 +3302,17 @@ try {
                 [void]$componentResults.Add([PSCustomObject]@{ Key = 'yasb'; Name = 'YASB'; Status = 'OK'; Detail = "Config deployed to ``$yasbDstDir`` (agy_usage hidden cleanly)" })
             }
 
+            $yasbStartupExe = Join-Path $env:ProgramFiles 'YASB\yasb.exe'
+            if (-not (Test-Path -LiteralPath $yasbStartupExe)) {
+                $yasbFound = Get-Command yasb.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($null -ne $yasbFound) { $yasbStartupExe = $yasbFound.Source }
+            }
+            if (Test-Path -LiteralPath $yasbStartupExe) {
+                if (Register-RunStartup -Name 'YASB' -Command ('"' + $yasbStartupExe + '"')) {
+                    Write-Host "  [INFO] Registered YASB to auto-start on login." -ForegroundColor DarkGray
+                    [void]$summary.Add("[OK] Registered YASB login auto-start.")
+                }
+            }
             Write-Host "  [OK] YASB -> $yasbDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] YASB config, styles, assets, and agy scripts deployed to $yasbDstDir")
         }
@@ -3210,6 +3560,10 @@ try {
                 $flowExePath = Find-FlowLauncherExe
             }
             if ($null -ne $flowExePath -and (Test-Path -LiteralPath $flowExePath)) {
+                if (Register-RunStartup -Name 'Flow.Launcher' -Command ('"' + $flowExePath + '"')) {
+                    Write-Host "  [INFO] Registered Flow Launcher to auto-start on login." -ForegroundColor DarkGray
+                    [void]$summary.Add("[OK] Registered Flow Launcher login auto-start.")
+                }
                 Start-Process -FilePath $flowExePath | Out-Null
                 Write-Host "  [INFO] Started Flow Launcher." -ForegroundColor DarkGray
             }
@@ -3791,6 +4145,100 @@ try {
         } else {
             [void]$summary.Add("[OK] Cleared taskbar pins and hid Widgets, Chat, and Task View.")
             [void]$componentResults.Add([PSCustomObject]@{ Key = 'taskbar'; Name = 'Clean Taskbar'; Status = 'OK'; Detail = 'Cleared pins & hid Widgets/Chat/Task View' })
+        }
+    }
+
+    # 17. Windows UI Tweaks (optional: Dark Mode, file extensions, Snap Assist off, Bing search off)
+    if ($selectedKeys -contains 'ui-tweaks') {
+        $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        $deployDone++
+        $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
+        Show-PacmanSweep -Label 'Applying UI Tweaks' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+
+        $uiTweaks = @(
+            @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'; Name = 'AppsUseLightTheme'; Value = 0; Type = 'DWord'; Label = 'Dark Mode (apps)' },
+            @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'; Name = 'SystemUsesLightTheme'; Value = 0; Type = 'DWord'; Label = 'Dark Mode (system)' },
+            @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'HideFileExt'; Value = 0; Type = 'DWord'; Label = 'Show file extensions' },
+            @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'SnapAssist'; Value = 0; Type = 'DWord'; Label = 'Disable Snap Assist' },
+            @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'EnableSnapAssistFlyout'; Value = 0; Type = 'DWord'; Label = 'Disable Snap flyout' },
+            @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'EnableSnapBar'; Value = 0; Type = 'DWord'; Label = 'Disable Snap bar' },
+            @{ Path = 'HKCU:\Control Panel\Desktop'; Name = 'WindowArrangementActive'; Value = '0'; Type = 'String'; Label = 'Disable Aero Snap drag' },
+            @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'BingSearchEnabled'; Value = 0; Type = 'DWord'; Label = 'Disable Bing search' },
+            @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'CortanaConsent'; Value = 0; Type = 'DWord'; Label = 'Disable Cortana consent' },
+            @{ Path = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Value = 1; Type = 'DWord'; Label = 'Disable Start web suggestions' }
+        )
+
+        $uiSnapshot = New-Object System.Collections.Generic.List[object]
+        $uiChanged = 0
+        $uiBlocked = New-Object System.Collections.Generic.List[string]
+
+        foreach ($tw in $uiTweaks) {
+            $existed = $false
+            $origVal = $null
+            $origType = $tw.Type
+            try {
+                if (Test-Path -LiteralPath $tw.Path) {
+                    $regItem = Get-Item -LiteralPath $tw.Path -ErrorAction Stop
+                    $valNames = $regItem.GetValueNames()
+                    if ($valNames -contains $tw.Name) {
+                        $existed = $true
+                        $origVal = $regItem.GetValue($tw.Name)
+                        $kind = $regItem.GetValueKind($tw.Name)
+                        if ($null -ne $kind) { $origType = $kind.ToString() }
+                    }
+                }
+            } catch { }
+
+            if (-not $NoBackup) {
+                [void]$uiSnapshot.Add([PSCustomObject]@{
+                    Path    = $tw.Path
+                    Name    = $tw.Name
+                    Existed = [bool]$existed
+                    Value   = $origVal
+                    Type    = $origType
+                })
+            }
+
+            if ($existed -and ([string]$origVal -eq [string]$tw.Value)) {
+                continue
+            }
+
+            try {
+                if (-not (Test-Path -LiteralPath $tw.Path)) {
+                    New-Item -Path $tw.Path -Force -ErrorAction Stop | Out-Null
+                }
+                New-ItemProperty -Path $tw.Path -Name $tw.Name -Value $tw.Value -PropertyType $tw.Type -Force -ErrorAction Stop | Out-Null
+                $uiChanged++
+            } catch {
+                [void]$uiBlocked.Add($tw.Label)
+            }
+        }
+
+        if (-not $NoBackup -and $uiSnapshot.Count -gt 0) {
+            try {
+                $uiSnapPath = Join-Path $BackupRoot 'ui-tweaks\backup.json'
+                Write-Utf8NoBom -Path $uiSnapPath -Content (ConvertTo-Json -InputObject @($uiSnapshot.ToArray()) -Depth 5)
+            } catch { }
+        }
+
+        if ($uiChanged -gt 0 -and -not ($selectedKeys -contains 'taskbar')) {
+            Write-Host "  [INFO] Restarting Explorer to apply UI tweaks..." -ForegroundColor DarkGray
+            Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 1200
+            if (@(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue).Count -eq 0) {
+                Start-Process -FilePath 'explorer.exe' | Out-Null
+            }
+        }
+
+        if ($uiBlocked.Count -gt 0) {
+            $blockedUiStr = $uiBlocked -join ', '
+            Write-Host "  [WARN] Windows UI Tweaks -> $uiChanged updated, blocked: $blockedUiStr" -ForegroundColor Yellow
+            [void]$summary.Add("[WARN] Applied Windows UI Tweaks ($uiChanged updated; blocked: $blockedUiStr).")
+            [void]$componentResults.Add([PSCustomObject]@{ Key = 'ui-tweaks'; Name = 'Windows UI Tweaks'; Status = 'WARN'; Detail = "$uiChanged updated; blocked: $blockedUiStr" })
+        } else {
+            Write-Host "  [OK] Windows UI Tweaks -> applied ($uiChanged updated; undo with 'restore-dots')" -ForegroundColor Green
+            [void]$summary.Add("[OK] Applied Windows UI Tweaks (Dark Mode, file extensions, Snap Assist off, Bing search off).")
+            [void]$componentResults.Add([PSCustomObject]@{ Key = 'ui-tweaks'; Name = 'Windows UI Tweaks'; Status = 'OK'; Detail = "Applied ($uiChanged updated; undo with ``restore-dots``)" })
         }
     }
 
