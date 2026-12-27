@@ -32,7 +32,7 @@ At the end of every run, the installer generates a personalized interactive chec
 ### Terminal & Shell
 - **PowerShell 7 + Oh My Posh** — `powershell/` (guarded profile, `tokyonight_storm.omp.json`, `eza`, `fzf` + `PSFzf`, `sync-dots`)
 - **Windows Terminal** — `windows-terminal/settings.json` (`TokyoNightStorm`, acrylic, JetBrainsMono Nerd Font; auto-detects `pwsh.exe` or falls back to Windows PowerShell)
-- **Fastfetch** — `fastfetch/` (Pond Linux Braille butterfly logo + 3-group tree layout)
+- **Fastfetch** — `fastfetch/` (transparent Sixel Pond butterfly `pond-butterfly.sixel` + `pond-butterfly.png` & Braille fallback `pond-butterfly.txt`, GlazeWM detection, aligned 3-group TokyoNight layout)
 - **btop** — `btop/btop.conf` (follows terminal theme, transparent, rounded Braille graphs)
 
 ### Apps & Extras

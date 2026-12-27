@@ -1678,7 +1678,7 @@ function Write-InteractiveChecklistMd {
         [void]$lines.Add('- [ ] **Windows Terminal:** Confirm TokyoNightStorm colors, acrylic blur, and JetBrainsMono Nerd Font glyphs.')
     }
     if ($SelectedKeys -contains 'fastfetch') {
-        [void]$lines.Add('- [ ] **Fastfetch:** Run `fastfetch` and verify the lavender Braille butterfly and 3 colored info blocks.')
+        [void]$lines.Add('- [ ] **Fastfetch:** Run `fastfetch` in Windows Terminal 1.22+ and verify the transparent Sixel Pond butterfly, `GlazeWM` detection, and aligned 3-group layout.')
     }
     if ($SelectedKeys -contains 'btop') {
         [void]$lines.Add('- [ ] **btop:** Run `btop` and verify transparent terminal-matched theme with rounded Braille graphs.')
@@ -2310,9 +2310,9 @@ try {
             Name           = 'Fastfetch'
             Category       = 'Terminal & Shell'
             Tag            = ''
-            Summary        = 'Pond butterfly system summary (Braille truecolor art)'
+            Summary        = 'Pond butterfly system summary (Sixel art, GlazeWM + aligned layout)'
             Downloads      = @('Fastfetch', 'JetBrainsMono Nerd Font')
-            Configs        = '~/.config/fastfetch/ (config.jsonc + butterfly)'
+            Configs        = '~/.config/fastfetch/ (config.jsonc + sixel/png/braille)'
             InstalledState = 'new'
             Selected       = $true
         },
@@ -3289,12 +3289,20 @@ try {
         $ffDstDir = Join-Path $UserProfile '.config\fastfetch'
         if (Test-Path -LiteralPath $ffSrcDir) {
             Ensure-Dir -Path $ffDstDir
-            foreach ($ffFile in @('config.jsonc', 'pond-butterfly.txt')) {
+            foreach ($ffFile in @('config.jsonc', 'pond-butterfly.txt', 'pond-butterfly.sixel', 'pond-butterfly-sm.sixel')) {
                 $sf = Join-Path $ffSrcDir $ffFile
                 $df = Join-Path $ffDstDir $ffFile
                 if (Test-Path -LiteralPath $sf) {
                     Backup-Path -TargetPath $df -RelativeName "fastfetch\$ffFile"
                     Write-Utf8NoBom -Path $df -Content (Read-Utf8Text -Path $sf)
+                }
+            }
+            foreach ($ffBin in @('pond-butterfly.png')) {
+                $sf = Join-Path $ffSrcDir $ffBin
+                $df = Join-Path $ffDstDir $ffBin
+                if (Test-Path -LiteralPath $sf) {
+                    Backup-Path -TargetPath $df -RelativeName "fastfetch\$ffBin"
+                    Copy-Item -LiteralPath $sf -Destination $df -Force
                 }
             }
             Write-Host "  [OK] Fastfetch -> $ffDstDir" -ForegroundColor Green

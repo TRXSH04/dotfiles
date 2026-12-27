@@ -52,7 +52,7 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 ### Terminal & Shell
 - [ ] **PowerShell 7 + Oh My Posh:** Open a new tab; check prompt rendering, `ls` icons, and `Ctrl+R` history search.
 - [ ] **Windows Terminal:** TokyoNightStorm colors, acrylic blur, and JetBrainsMono Nerd Font glyphs render cleanly.
-- [ ] **Fastfetch:** Run `fastfetch` — lavender Braille butterfly + 3 colored info blocks + flower bars.
+- [ ] **Fastfetch:** Run `fastfetch` in Windows Terminal 1.22+ — transparent Sixel Pond butterfly + aligned 3-group info blocks (`GlazeWM`, clean GPU/Display/Battery) + pastel flower bars.
 - [ ] **btop:** Run `btop` — transparent terminal-matched theme with rounded Braille graphs.
 
 ### Apps & Extras *(if selected)*
@@ -126,6 +126,10 @@ If you declined the UAC prompt or ran offline, re-run the installer selecting **
 
 ### Missing Nerd Font glyphs / boxes in Windows Terminal
 - [ ] Fully close and reopen Windows Terminal after installing `DEVCOM.JetBrainsMonoNerdFont` so the font cache refreshes.
+
+### Fastfetch butterfly looks garbled in an older / non-Sixel terminal
+- [ ] The default logo uses transparent Sixel (`pond-butterfly.sixel`), which requires **Windows Terminal 1.22+**.
+- [ ] In older terminals without Sixel support, edit `~/.config/fastfetch/config.jsonc` and change the `logo` section to `"type": "file"` and `"source": "~/.config/fastfetch/pond-butterfly.txt"` (plus remove `"width"`/`"height"`).
 
 ---
 

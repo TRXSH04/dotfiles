@@ -39,7 +39,30 @@ if (Test-Path -LiteralPath "$HOME\.omp.ps1") {
     . "$HOME\.omp.ps1"
 }
 
-# 5. Dotfiles syncen (Export + Commit + Push)
+# 5. Responsiver Fastfetch-Wrapper (verhindert abgeschnittene Zeilen in schmalen Fenstern)
+if (Get-Command fastfetch.exe -CommandType Application -ErrorAction SilentlyContinue) {
+    function fastfetch {
+        $ffCmd = Get-Command fastfetch.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $ffCmd) { return }
+        $ffExe = $ffCmd.Source
+        if ($args.Count -gt 0) {
+            & $ffExe @args
+            return
+        }
+        $cols = 0
+        try { $cols = $Host.UI.RawUI.WindowSize.Width } catch { $cols = 0 }
+        $smLogo = Join-Path $HOME '.config\fastfetch\pond-butterfly-sm.sixel'
+        if ($cols -gt 0 -and $cols -lt 54) {
+            & $ffExe --logo none --disable-linewrap false
+        } elseif ($cols -gt 0 -and $cols -lt 82 -and (Test-Path -LiteralPath $smLogo)) {
+            & $ffExe --logo-type raw --logo $smLogo --logo-position left --logo-width 17 --logo-height 10 --logo-padding-top 5 --logo-padding-left 0 --logo-padding-right 1 --separator " "
+        } else {
+            & $ffExe
+        }
+    }
+}
+
+# 6. Dotfiles syncen (Export + Commit + Push)
 function sync-dots {
     param([string]$Message)
     $syncScript = Join-Path $HOME 'dotfiles\sync.ps1'

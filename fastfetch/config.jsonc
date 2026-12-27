@@ -1,17 +1,15 @@
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
   "logo": {
-    "type": "file",
-    "source": "~/.config/fastfetch/pond-butterfly.txt",
-    "color": {
-      "1": "38;2;224;198;255",
-      "2": "38;2;164;140;224",
-      "3": "38;2;106;110;168"
-    },
+    "type": "raw",
+    "position": "left",
+    "source": "~/.config/fastfetch/pond-butterfly.sixel",
+    "width": 31,
+    "height": 17,
     "padding": {
       "top": 1,
-      "left": 2,
-      "right": 4
+      "left": 1,
+      "right": 2
     }
   },
   "display": {
@@ -23,96 +21,96 @@
     "break",
     {
       "type": "custom",
-      "key": " ",
-      "format": "\u001b[30m\u273f  \u001b[31m\u273f  \u001b[32m\u273f  \u001b[33m\u273f  \u001b[34m\u273f  \u001b[35m\u273f  \u001b[36m\u273f  \u001b[37m\u273f  \u001b[0m"
+      "format": "\u001b[38;2;247;118;142m\u273f  \u001b[38;2;255;158;100m\u273f  \u001b[38;2;224;175;104m\u273f  \u001b[38;2;115;218;202m\u273f  \u001b[38;2;125;207;255m\u273f  \u001b[38;2;122;162;247m\u273f  \u001b[38;2;187;154;247m\u273f  \u001b[38;2;224;198;255m\u273f\u001b[0m"
     },
-    "break",
     "break",
     {
       "type": "os",
-      "key": "╭─ OS:",
-      "keyColor": "magenta"
+      "key": "╭─ OS     ",
+      "keyColor": "38;2;187;154;247"
     },
     {
       "type": "kernel",
-      "key": "├─ Kernel:",
-      "keyColor": "magenta",
+      "key": "├─ Kernel ",
+      "keyColor": "38;2;187;154;247",
       "format": "{release}"
     },
     {
       "type": "wm",
-      "key": "├─ Window manager:",
-      "keyColor": "magenta",
-      "format": "{pretty-name}"
-    },
-    {
-      "type": "terminal",
-      "key": "├─ Terminal:",
-      "keyColor": "magenta"
+      "key": "├─ WM     ",
+      "keyColor": "38;2;187;154;247",
+      "format": "{?plugin-name}{plugin-name}{?}{/plugin-name}{pretty-name}{/}"
     },
     {
       "type": "shell",
-      "key": "╰─ Shell:",
-      "keyColor": "magenta"
+      "key": "├─ Shell  ",
+      "keyColor": "38;2;187;154;247"
+    },
+    {
+      "type": "terminal",
+      "key": "╰─ Term   ",
+      "keyColor": "38;2;187;154;247"
     },
     "break",
     {
       "type": "host",
-      "key": "╭─ PC:",
-      "keyColor": "yellow"
+      "key": "╭─ PC     ",
+      "keyColor": "38;2;122;162;247",
+      "format": "lua:local a=...; return ((a.name or ''):gsub(' Laptop ', ' '))"
     },
     {
       "type": "cpu",
-      "key": "├─ CPU:",
-      "keyColor": "yellow"
+      "key": "├─ CPU    ",
+      "keyColor": "38;2;122;162;247",
+      "format": "lua:local a=...; local n=(a.name or ''):gsub('%(R%)',''):gsub('%(TM%)',''):gsub('  +',' '); local f=a.freqMax; return (f and f~='') and (n..' @ '..f) or n"
     },
     {
       "type": "gpu",
-      "key": "├─ GPU:",
-      "keyColor": "yellow"
+      "key": "├─ GPU    ",
+      "keyColor": "38;2;122;162;247",
+      "format": "lua:local a=...; return ((a.name or ''):gsub('%(R%)',''):gsub('%(TM%)',''):gsub('  +',' '))"
     },
     {
       "type": "display",
-      "key": "├─ Display:",
-      "keyColor": "yellow",
-      "format": "{width}x{height} @ {refresh-rate} Hz ({name})"
+      "key": "├─ Display",
+      "keyColor": "38;2;122;162;247",
+      "format": "{width}x{height} @ {refresh-rate} Hz{?inch} ({inch}\"){?}"
     },
     {
       "type": "disk",
-      "key": "├─ Storage:",
-      "keyColor": "yellow",
+      "key": "├─ Storage",
+      "keyColor": "38;2;122;162;247",
       "folders": "C:\\",
-      "format": "{size-used} / {size-total} ({size-percentage}) [{filesystem}]"
+      "format": "{size-used} / {size-total} ({size-percentage})"
+    },
+    {
+      "type": "battery",
+      "key": "├─ Battery",
+      "keyColor": "38;2;122;162;247",
+      "format": "{capacity}{?status} [{status}]{?}"
     },
     {
       "type": "memory",
-      "key": "├─ Memory:",
-      "keyColor": "yellow"
-    },
-    {
-      "type": "swap",
-      "key": "╰─ Swap:",
-      "keyColor": "yellow"
+      "key": "╰─ Memory ",
+      "keyColor": "38;2;122;162;247"
     },
     "break",
     {
       "type": "disk",
-      "key": "╭─ OS Age:",
-      "keyColor": "green",
+      "key": "╭─ OS Age ",
+      "keyColor": "38;2;115;218;202",
       "folders": "C:\\",
       "format": "{days} days"
     },
     {
       "type": "uptime",
-      "key": "╰─ Uptime:",
-      "keyColor": "green"
+      "key": "╰─ Uptime ",
+      "keyColor": "38;2;115;218;202"
     },
-    "break",
     "break",
     {
       "type": "custom",
-      "key": " ",
-      "format": "\u001b[90m\u273f  \u001b[91m\u273f  \u001b[92m\u273f  \u001b[93m\u273f  \u001b[94m\u273f  \u001b[95m\u273f  \u001b[96m\u273f  \u001b[97m\u273f  \u001b[0m"
+      "format": "\u001b[38;2;252;167;184m\u273f  \u001b[38;2;255;190;143m\u273f  \u001b[38;2;240;202;140m\u273f  \u001b[38;2;159;232;220m\u273f  \u001b[38;2;166;224;255m\u273f  \u001b[38;2;163;194;255m\u273f  \u001b[38;2;209;184;255m\u273f  \u001b[38;2;240;224;255m\u273f\u001b[0m"
     }
   ]
 }

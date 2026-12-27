@@ -735,11 +735,19 @@ $ffSrcDir = Join-Path $UserProfile '.config\fastfetch'
 $ffDstDir = Join-Path $RepoRoot 'fastfetch'
 if (Test-Path -LiteralPath $ffSrcDir) {
     $ffExported = 0
-    foreach ($ffFile in @('config.jsonc', 'pond-butterfly.txt')) {
+    foreach ($ffFile in @('config.jsonc', 'pond-butterfly.txt', 'pond-butterfly.sixel', 'pond-butterfly-sm.sixel')) {
         $srcFile = Join-Path $ffSrcDir $ffFile
         if (Test-Path -LiteralPath $srcFile) {
             Ensure-Dir -Path $ffDstDir
             Write-Utf8NoBom -Path (Join-Path $ffDstDir $ffFile) -Content (Read-Utf8Text -Path $srcFile)
+            $ffExported++
+        }
+    }
+    foreach ($ffBin in @('pond-butterfly.png')) {
+        $srcFile = Join-Path $ffSrcDir $ffBin
+        if (Test-Path -LiteralPath $srcFile) {
+            Ensure-Dir -Path $ffDstDir
+            Copy-Item -LiteralPath $srcFile -Destination (Join-Path $ffDstDir $ffBin) -Force
             $ffExported++
         }
     }
