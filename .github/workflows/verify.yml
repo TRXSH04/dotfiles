@@ -1,0 +1,141 @@
+name: Verify Dotfiles
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check install.ps1 is pure ASCII without BOM
+        shell: pwsh
+        run: |
+          $p = Join-Path $PWD.Path 'install.ps1'
+          $bytes = [System.IO.File]::ReadAllBytes($p)
+          if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            throw 'install.ps1 must NOT have a UTF-8 BOM (breaks irm | iex).'
+          }
+          $nonAscii = @($bytes | Where-Object { $_ -gt 127 })
+          if ($nonAscii.Count -gt 0) {
+            throw "install.ps1 contains $($nonAscii.Count) non-ASCII byte(s) (breaks PS 5.1 irm | iex)."
+          }
+          Write-Host "OK: install.ps1 ($($bytes.Length) bytes, BOM=False, NonAscii=0)"
+
+      - name: Parse PowerShell scripts (PS 5.1 & PS 7, UTF-8 & Latin1)
+        shell: pwsh
+        run: |
+          $parseScript = @'
+          $files = @(
+            'install.ps1',
+            'export.ps1',
+            'sync.ps1',
+            'powershell/Microsoft.PowerShell_profile.ps1'
+          )
+          $encs = @{ UTF8 = [System.Text.Encoding]::UTF8; Latin1 = [System.Text.Encoding]::GetEncoding(28591) }
+          $failed = 0
+          foreach ($f in $files) {
+            $raw = [System.IO.File]::ReadAllBytes((Join-Path $PWD.Path $f))
+            foreach ($ek in $encs.Keys) {
+              $txt = $encs[$ek].GetString($raw)
+              $tokens = $null; $errs = $null
+              [void][System.Management.Automation.Language.Parser]::ParseInput($txt, [ref]$tokens, [ref]$errs)
+              if ($errs -and $errs.Count -gt 0) {
+                $failed += $errs.Count
+                Write-Host "FAIL [$($PSVersionTable.PSVersion)] $f ($ek): $($errs[0].Message)"
+              }
+            }
+          }
+          if ($failed -gt 0) { exit 1 }
+          Write-Host "OK [$($PSVersionTable.PSVersion)]: $($files.Count * 2) parse checks passed."
+          '@
+          $b64 = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($parseScript))
+          powershell.exe -NoProfile -EncodedCommand $b64
+          if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell 5.1 parse check failed.' }
+          pwsh.exe -NoProfile -EncodedCommand $b64
+          if ($LASTEXITCODE -ne 0) { throw 'PowerShell 7 parse check failed.' }
+
+      - name: Validate JSON/JSONC configs and Fastfetch BOM
+        shell: pwsh
+        run: |
+          $jsonFiles = @(
+            'windows-terminal/settings.json',
+            'windhawk/mods.json',
+            'flow-launcher/plugins.json',
+            'flow-launcher/Settings/Settings.json',
+            'powershell/tokyonight_storm.omp.json'
+          )
+          foreach ($jf in $jsonFiles) {
+            $txt = [System.IO.File]::ReadAllText((Join-Path $PWD.Path $jf), [System.Text.Encoding]::UTF8)
+            $null = $txt | ConvertFrom-Json -ErrorAction Stop
+            Write-Host "OK JSON: $jf"
+          }
+          # JSONC: strip // line comments outside strings before validating
+          $ffRaw = [System.IO.File]::ReadAllBytes((Join-Path $PWD.Path 'fastfetch/config.jsonc'))
+          $ffStr = [System.Text.Encoding]::UTF8.GetString($ffRaw)
+          $ffClean = [regex]::Replace($ffStr, '(?m)^\s*//.*$', '')
+          $null = $ffClean | ConvertFrom-Json -ErrorAction Stop
+          Write-Host "OK JSONC: fastfetch/config.jsonc"
+
+          $noBomFiles = @(
+            'fastfetch/config.jsonc',
+            'fastfetch/pond-butterfly.txt',
+            'fastfetch/pond-butterfly.sixel',
+            'fastfetch/pond-butterfly-sm.sixel'
+          )
+          foreach ($nf in $noBomFiles) {
+            $b = [System.IO.File]::ReadAllBytes((Join-Path $PWD.Path $nf))
+            if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) {
+              throw "$nf must NOT have a UTF-8 BOM."
+            }
+            Write-Host "OK NoBOM: $nf"
+          }
+
+      - name: Privacy leak scan
+        shell: pwsh
+        run: |
+          $binExt = @('.png','.jpg','.jpeg','.webp','.gif','.ico','.bmp','.exe','.dll','.zip','.7z','.ttf','.otf','.woff','.woff2')
+          $files = git ls-files
+          $leaks = @()
+          foreach ($rel in $files) {
+            if ($rel -eq '.github/workflows/verify.yml') { continue }
+            if (-not (Test-Path -LiteralPath $rel -PathType Leaf)) { continue }
+            $ext = [System.IO.Path]::GetExtension($rel).ToLowerInvariant()
+            if ($binExt -contains $ext) { continue }
+            $hits = Select-String -LiteralPath $rel -Pattern 'Adrian|Startklar|C:\\Users|C:/Users' -CaseSensitive:$false
+            foreach ($h in $hits) {
+              $leaks += "${rel}:$($h.LineNumber): $($h.Line.Trim())"
+            }
+          }
+          if ($leaks.Count -gt 0) {
+            $leaks | ForEach-Object { Write-Host "::error::$_" }
+            throw "Found $($leaks.Count) privacy leak(s)."
+          }
+          Write-Host 'OK: 0 privacy leaks.'
+
+      - name: Wallpapers repo-bloat guard
+        shell: pwsh
+        run: |
+          $badFiles = @(git ls-files 'wallpapers/' | Where-Object { $_ -match '\.(mp4|mkv|mov|webm|zip)$' })
+          if ($badFiles.Count -gt 0) {
+            $badFiles | ForEach-Object { Write-Host "::error::Disallowed file in wallpapers/: $_" }
+            throw "Found $($badFiles.Count) video/zip file(s) in wallpapers/."
+          }
+          $wpItems = @(git ls-files 'wallpapers/' | ForEach-Object { Get-Item -LiteralPath (Join-Path $PWD.Path $_) })
+          $oversized = @($wpItems | Where-Object { $_.Length -gt 2MB })
+          if ($oversized.Count -gt 0) {
+            $oversized | ForEach-Object { Write-Host "::error::Oversized wallpaper (>2 MB): $($_.Name) ($([Math]::Round($_.Length/1MB,2)) MB)" }
+            throw "Found $($oversized.Count) oversized wallpaper(s) in wallpapers/."
+          }
+          $totalBytes = ($wpItems | Measure-Object -Property Length -Sum).Sum
+          if ($null -eq $totalBytes) { $totalBytes = 0L }
+          $totalMb = [Math]::Round($totalBytes / 1MB, 2)
+          if ($totalMb -gt 25) {
+            throw "Total wallpapers/ size ($totalMb MB) exceeds 25 MB limit."
+          }
+          Write-Host "OK: $($wpItems.Count) wallpaper(s), $totalMb MB total, 0 videos/zips/oversized files."

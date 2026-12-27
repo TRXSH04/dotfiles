@@ -25,6 +25,8 @@
     Skip installing missing apps and fonts.
 .PARAMETER NoBackup
     Do not back up existing configuration files before overwriting.
+.PARAMETER Check
+    Run a fast local health check (dot-doctor) without modifying files or downloading the repo.
 #>
 
 [CmdletBinding()]
@@ -33,7 +35,8 @@ param(
     [string[]]$Only,
     [switch]$InstallApps,
     [switch]$SkipApps,
-    [switch]$NoBackup
+    [switch]$NoBackup,
+    [switch]$Check
 )
 
 $ErrorActionPreference = 'Stop'
@@ -2154,6 +2157,321 @@ function Show-InteractiveMenu {
     }
 }
 
+function Write-DoctorLine {
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet('OK', 'WARN', 'MISS', 'OPT')][string]$Status,
+        [Parameter(Mandatory = $true)][string]$Label,
+        [Parameter(Mandatory = $true)][string]$Detail,
+        [string]$Hint = ''
+    )
+    $tag = switch ($Status) {
+        'OK'   { '[OK]  ' }
+        'WARN' { '[WARN]' }
+        'MISS' { '[MISS]' }
+        'OPT'  { '[OPT] ' }
+    }
+    $color = switch ($Status) {
+        'OK'   { 'Green' }
+        'WARN' { 'Yellow' }
+        'MISS' { 'Red' }
+        'OPT'  { 'DarkGray' }
+    }
+    Write-Host ("  {0} " -f $tag) -NoNewline -ForegroundColor $color
+    Write-Host ("{0,-18}" -f $Label) -NoNewline -ForegroundColor White
+    Write-Host $Detail -ForegroundColor Gray
+    if (-not [string]::IsNullOrWhiteSpace($Hint)) {
+        Write-Host ("         -> {0}" -f $Hint) -ForegroundColor DarkYellow
+    }
+}
+
+function Invoke-DotfilesDoctor {
+    $okCount = 0
+    $warnCount = 0
+    $missCount = 0
+    $optCount = 0
+
+    $record = {
+        param([string]$St, [string]$Lbl, [string]$Det, [string]$Hnt = '')
+        Write-DoctorLine -Status $St -Label $Lbl -Detail $Det -Hint $Hnt
+        switch ($St) {
+            'OK'   { $script:docOk++ }
+            'WARN' { $script:docWarn++ }
+            'MISS' { $script:docMiss++ }
+            'OPT'  { $script:docOpt++ }
+        }
+    }
+    $script:docOk = 0
+    $script:docWarn = 0
+    $script:docMiss = 0
+    $script:docOpt = 0
+
+    Write-Host ""
+    Write-Host "============================================================================" -ForegroundColor DarkCyan
+    Write-Host "  TRXSH04 DOTFILES DOCTOR" -ForegroundColor Cyan
+    Write-Host "============================================================================" -ForegroundColor DarkCyan
+
+    Write-Host ""
+    Write-Host "  Desktop & Launcher" -ForegroundColor Cyan
+    $glazeExe = Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'glzr.io\GlazeWM\glazewm.exe')
+    $glazeCmd = $null -ne (Get-Command glazewm.exe -ErrorAction SilentlyContinue)
+    $glazeCfg = Test-Path -LiteralPath (Join-Path $UserProfile '.glzr\glazewm\config.yaml')
+    $glazeRun = $null -ne (Get-Process -Name 'glazewm' -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if (($glazeExe -or $glazeCmd) -and $glazeCfg) {
+        $runTxt = if ($glazeRun) { 'running' } else { 'not running' }
+        & $record 'OK' 'GlazeWM' "installed, config present ($runTxt)" ''
+    } elseif ($glazeExe -or $glazeCmd) {
+        & $record 'WARN' 'GlazeWM' 'installed, config missing' 'Run: .\install.ps1 -Only glazewm -SkipApps'
+    } else {
+        & $record 'MISS' 'GlazeWM' 'not installed' 'Run: .\install.ps1 -Only glazewm'
+    }
+
+    $gtCmd = Get-Command glazetiler.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    $gtCargo = Join-Path $UserProfile '.cargo\bin\glazetiler.exe'
+    if ($gtCmd -or (Test-Path -LiteralPath $gtCargo)) {
+        & $record 'OK' 'GlazeTiler' 'installed' ''
+    } else {
+        & $record 'WARN' 'GlazeTiler' 'not found' 'cargo install --git https://github.com/Dutch-Raptor/glazetiler.git'
+    }
+
+    $yasbInstalled = (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'YASB\yasb.exe')) -or ($null -ne (Get-Command yasb.exe -ErrorAction SilentlyContinue))
+    $yasbCfg = Test-Path -LiteralPath (Join-Path $UserProfile '.config\yasb\config.yaml')
+    $pyExe = Find-PythonExe
+    $hasPyQt6 = $false
+    if ($pyExe) {
+        $prevErr = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $null = & $pyExe -c "import PyQt6" 2>$null
+            if ($LASTEXITCODE -eq 0) { $hasPyQt6 = $true }
+        } catch {
+            $hasPyQt6 = $false
+        } finally {
+            $ErrorActionPreference = $prevErr
+        }
+    }
+    if ($yasbInstalled -and $yasbCfg -and $hasPyQt6) {
+        & $record 'OK' 'YASB' 'installed, config present, PyQt6 ready' ''
+    } elseif ($yasbInstalled -and $yasbCfg) {
+        & $record 'WARN' 'YASB' 'installed, PyQt6 missing (needed for agy popup)' 'Run: pip install PyQt6'
+    } elseif ($yasbInstalled) {
+        & $record 'WARN' 'YASB' 'installed, config missing' 'Run: .\install.ps1 -Only yasb -SkipApps'
+    } else {
+        & $record 'MISS' 'YASB' 'not installed' 'Run: .\install.ps1 -Only yasb'
+    }
+
+    $flExe = Find-FlowLauncherExe
+    $flCfg = Test-Path -LiteralPath (Join-Path $AppData 'FlowLauncher\Settings\Settings.json')
+    if ($flExe -and $flCfg) {
+        & $record 'OK' 'Flow Launcher' 'installed, Settings.json present' ''
+    } elseif ($flExe) {
+        & $record 'WARN' 'Flow Launcher' 'installed, Settings.json missing' 'Run: .\install.ps1 -Only flow-launcher -SkipApps'
+    } else {
+        & $record 'MISS' 'Flow Launcher' 'not installed' 'Run: .\install.ps1 -Only flow-launcher'
+    }
+
+    $evExe = Find-EverythingExe
+    $evSvc = Get-Service -Name 'Everything' -ErrorAction SilentlyContinue
+    if ($evExe -and $evSvc -and $evSvc.Status -eq 'Running') {
+        & $record 'OK' 'Everything' 'installed, Everything Service running' ''
+    } elseif ($evExe -and $evSvc) {
+        & $record 'WARN' 'Everything' "installed, service is $($evSvc.Status)" 'Open Everything Options -> enable Everything Service'
+    } elseif ($evExe) {
+        & $record 'WARN' 'Everything' 'installed, Everything Service missing' 'Run: .\install.ps1 -Only everything -SkipApps (click Yes on UAC)'
+    } else {
+        & $record 'MISS' 'Everything' 'not installed' 'Run: .\install.ps1 -Only everything'
+    }
+
+    $whExe = Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Windhawk\windhawk.exe')
+    $whSvc = Get-Service -Name 'Windhawk' -ErrorAction SilentlyContinue
+    $expectedMods = @(
+        'explorer-details-better-file-sizes',
+        'overhaulded-alt-tab',
+        'taskbar-autohide-instant-show',
+        'taskbar-tray-system-icon-tweaks',
+        'taskbar-volume-control',
+        'windows-11-file-explorer-styler',
+        'windows-11-notification-center-styler',
+        'windows-11-settings-styler',
+        'windows-11-start-menu-styler',
+        'windows-11-taskbar-styler'
+    )
+    $compiledMods = 0
+    try {
+        $hklm64 = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        try {
+            $modsKey = $hklm64.OpenSubKey('SOFTWARE\Windhawk\Engine\Mods')
+            if ($modsKey) {
+                try {
+                    foreach ($mid in $expectedMods) {
+                        $mk = $modsKey.OpenSubKey($mid)
+                        if ($mk) {
+                            try {
+                                $libName = $mk.GetValue('LibraryFileName')
+                                if ($libName -is [string] -and -not [string]::IsNullOrWhiteSpace($libName)) {
+                                    $compiledMods++
+                                }
+                            } finally {
+                                $mk.Close()
+                            }
+                        }
+                    }
+                } finally {
+                    $modsKey.Close()
+                }
+            }
+        } finally {
+            $hklm64.Close()
+        }
+    } catch { }
+    if ($whExe -and $whSvc -and $whSvc.Status -eq 'Running' -and $compiledMods -eq $expectedMods.Count) {
+        & $record 'OK' 'Windhawk' "service running, $compiledMods/$($expectedMods.Count) mods active" ''
+    } elseif ($whExe) {
+        $svcTxt = if ($whSvc) { "service $($whSvc.Status)" } else { 'service missing' }
+        & $record 'WARN' 'Windhawk' "$svcTxt, $compiledMods/$($expectedMods.Count) mods compiled" 'Run: .\install.ps1 -Only windhawk -SkipApps (accept UAC)'
+    } else {
+        & $record 'MISS' 'Windhawk' 'not installed' 'Run: .\install.ps1 -Only windhawk'
+    }
+
+    $wpDir = Join-Path $UserProfile 'Wallpapers'
+    $wpCnt = 0
+    if (Test-Path -LiteralPath $wpDir) {
+        $wpCnt = @(Get-ChildItem -LiteralPath $wpDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(png|jpg|jpeg|webp|gif|bmp|avif)$' }).Count
+    }
+    if ($wpCnt -gt 0) {
+        & $record 'OK' 'Wallpapers' "$wpCnt image(s) in ~/Wallpapers" ''
+    } else {
+        & $record 'WARN' 'Wallpapers' 'no images in ~/Wallpapers' 'Run: .\install.ps1 -Only wallpapers'
+    }
+
+    Write-Host ""
+    Write-Host "  Terminal & Shell" -ForegroundColor Cyan
+    $pwshExe = Find-PwshExe
+    $psProfile = Test-Path -LiteralPath (Join-Path $UserProfile 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1')
+    if ($pwshExe -and $psProfile) {
+        & $record 'OK' 'PowerShell 7' 'installed, profile present' ''
+    } elseif ($pwshExe) {
+        & $record 'WARN' 'PowerShell 7' 'installed, profile missing' 'Run: .\install.ps1 -Only powershell -SkipApps'
+    } else {
+        & $record 'MISS' 'PowerShell 7' 'not installed' 'Run: .\install.ps1 -Only powershell'
+    }
+
+    $ompExe = Find-OhMyPoshExe
+    $ompCache = Test-Path -LiteralPath (Join-Path $UserProfile '.omp.ps1')
+    if ($ompExe -and $ompCache) {
+        & $record 'OK' 'Oh My Posh' 'installed, ~/.omp.ps1 cached' ''
+    } elseif ($ompExe) {
+        & $record 'WARN' 'Oh My Posh' 'installed, ~/.omp.ps1 missing' 'Run: .\install.ps1 -Only powershell -SkipApps'
+    } else {
+        & $record 'MISS' 'Oh My Posh' 'not installed' 'Run: .\install.ps1 -Only powershell'
+    }
+
+    $hasEza = $null -ne (Get-Command eza.exe -ErrorAction SilentlyContinue)
+    $hasFzf = $null -ne (Get-Command fzf.exe -ErrorAction SilentlyContinue)
+    $hasPsFzf = $null -ne (Get-Module -ListAvailable -Name PSFzf -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($hasEza -and $hasFzf -and $hasPsFzf) {
+        & $record 'OK' 'CLI Helpers' 'eza, fzf, PSFzf ready' ''
+    } else {
+        $missCli = @()
+        if (-not $hasEza) { $missCli += 'eza' }
+        if (-not $hasFzf) { $missCli += 'fzf' }
+        if (-not $hasPsFzf) { $missCli += 'PSFzf' }
+        & $record 'WARN' 'CLI Helpers' "missing: $($missCli -join ', ')" 'Run: .\install.ps1 -Only powershell'
+    }
+
+    $wtExe = $null -ne (Get-Command wt.exe -ErrorAction SilentlyContinue)
+    $wtCfg = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json')
+    if ($wtExe -and $wtCfg) {
+        & $record 'OK' 'Windows Terminal' 'installed, settings.json present' ''
+    } elseif ($wtExe) {
+        & $record 'WARN' 'Windows Terminal' 'installed, settings.json missing' 'Run: .\install.ps1 -Only windows-terminal -SkipApps'
+    } else {
+        & $record 'MISS' 'Windows Terminal' 'not installed' 'Run: .\install.ps1 -Only windows-terminal'
+    }
+
+    $ffCmd = Get-Command fastfetch.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $ffDir = Join-Path $UserProfile '.config\fastfetch'
+    $ffFilesOk = (Test-Path -LiteralPath (Join-Path $ffDir 'config.jsonc')) -and
+        (Test-Path -LiteralPath (Join-Path $ffDir 'pond-butterfly.sixel')) -and
+        (Test-Path -LiteralPath (Join-Path $ffDir 'pond-butterfly-sm.sixel'))
+    if ($ffCmd -and $ffFilesOk) {
+        & $record 'OK' 'Fastfetch' 'installed, Sixel assets present' ''
+    } elseif ($ffCmd) {
+        & $record 'WARN' 'Fastfetch' 'installed, config or sixel asset missing' 'Run: .\install.ps1 -Only fastfetch -SkipApps'
+    } else {
+        & $record 'MISS' 'Fastfetch' 'not installed' 'Run: .\install.ps1 -Only fastfetch'
+    }
+
+    $btopCmd = $null -ne (Get-Command btop.exe -ErrorAction SilentlyContinue)
+    $btopDir = Find-BtopConfigDir
+    $btopCfg = ($null -ne $btopDir) -and (Test-Path -LiteralPath (Join-Path $btopDir 'btop.conf'))
+    if ($btopCmd -and $btopCfg) {
+        & $record 'OK' 'btop' 'installed, btop.conf present' ''
+    } elseif ($btopCmd) {
+        & $record 'WARN' 'btop' 'installed, btop.conf missing' 'Run: .\install.ps1 -Only btop -SkipApps'
+    } else {
+        & $record 'MISS' 'btop' 'not installed' 'Run: .\install.ps1 -Only btop'
+    }
+
+    Write-Host ""
+    Write-Host "  Apps & Extras (optional)" -ForegroundColor Cyan
+    $spicetifyExe = Find-SpicetifyExe
+    $spotifyExe = Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Spotify.exe')
+    if ($spicetifyExe -and $spotifyExe) {
+        & $record 'OK' 'Spicetify' 'CLI + Spotify website exe installed' ''
+    } elseif ($spicetifyExe -or $spotifyExe) {
+        & $record 'WARN' 'Spicetify' 'partial install (needs both Spotify .exe and Spicetify)' 'Run: .\install.ps1 -Only spicetify'
+    } else {
+        & $record 'OPT' 'Spicetify' 'not installed (optional)' ''
+    }
+
+    $zenExe = Find-ZenExe
+    $zenProf = Find-ZenProfileDir
+    $hasSuperPins = $false
+    if ($zenProf) {
+        $zmPath = Join-Path $zenProf 'zen-themes.json'
+        if (Test-Path -LiteralPath $zmPath) {
+            try {
+                $zmText = [System.IO.File]::ReadAllText($zmPath, [System.Text.Encoding]::UTF8)
+                if ($zmText -match 'ad97bb70-0066-4e42-9b5f-173a5e42c6fc') { $hasSuperPins = $true }
+            } catch { }
+        }
+    }
+    if ($zenExe -and $hasSuperPins) {
+        & $record 'OK' 'Zen Browser' 'installed, SuperPins mod present' ''
+    } elseif ($zenExe) {
+        & $record 'WARN' 'Zen Browser' 'installed, SuperPins mod missing' 'Run: .\install.ps1 -Only zen -SkipApps'
+    } else {
+        & $record 'OPT' 'Zen Browser' 'not installed (optional)' ''
+    }
+
+    $hasAgy = (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity\Antigravity.exe')) -or (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe')) -or ($null -ne (Get-Command agy -ErrorAction SilentlyContinue))
+    if ($hasAgy) {
+        & $record 'OK' 'Antigravity' 'installed' ''
+    } else {
+        & $record 'OPT' 'Antigravity' 'not installed (optional)' ''
+    }
+
+    $hasArgus = (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Argus\argus.exe')) -or (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Argus\argus.exe')) -or ($null -ne (Get-Command argus.exe -ErrorAction SilentlyContinue))
+    if ($hasArgus) {
+        & $record 'OK' 'Argus' 'installed' ''
+    } else {
+        & $record 'OPT' 'Argus' 'not installed (optional)' ''
+    }
+
+    $hasZap = (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\ZapFast\zapfast.exe')) -or ($null -ne (Get-Command zapfast.exe -ErrorAction SilentlyContinue))
+    if ($hasZap) {
+        & $record 'OK' 'ZapFast' 'installed' ''
+    } else {
+        & $record 'OPT' 'ZapFast' 'not installed (optional)' ''
+    }
+
+    Write-Host ""
+    Write-Host "----------------------------------------------------------------------------" -ForegroundColor DarkGray
+    Write-Host ("  OK: {0}  |  Warn: {1}  |  Missing: {2}  |  Optional not installed: {3}" -f $script:docOk, $script:docWarn, $script:docMiss, $script:docOpt) -ForegroundColor Cyan
+    Write-Host "----------------------------------------------------------------------------" -ForegroundColor DarkGray
+    Write-Host ""
+}
+
 # ==============================================================================
 # Determine RepoRoot (local clone vs remote zip)
 # ==============================================================================
@@ -2162,6 +2480,10 @@ $TempZip = $null
 $RepoRoot = $null
 
 try {
+    if ($Check) {
+        Invoke-DotfilesDoctor
+        return
+    }
     if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot) -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'glazewm\config.yaml'))) {
         $RepoRoot = $PSScriptRoot
         Write-Host "Using local repository: $RepoRoot" -ForegroundColor Cyan
@@ -2277,9 +2599,9 @@ try {
             Name           = 'Wallpapers'
             Category       = 'Desktop & Launcher'
             Tag            = ''
-            Summary        = 'Copies 34 curated wallpapers to ~/Wallpapers'
+            Summary        = 'Copies curated compressed wallpapers to ~/Wallpapers'
             Downloads      = @()
-            Configs        = '34 images -> ~/Wallpapers'
+            Configs        = 'Compressed wallpapers -> ~/Wallpapers'
             InstalledState = 'new'
             Selected       = $true
         },
@@ -3093,9 +3415,10 @@ try {
         Show-PacmanSweep -Label 'Deploying Wallpapers' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         $wpSrcDir = Join-Path $RepoRoot 'wallpapers'
         $wpDstDir = Join-Path $UserProfile 'Wallpapers'
+        $wpImgExt = @('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif')
         if (Test-Path -LiteralPath $wpSrcDir) {
+            $wpFiles = @(Get-ChildItem -LiteralPath $wpSrcDir -File -ErrorAction SilentlyContinue | Where-Object { $wpImgExt -contains $_.Extension.ToLowerInvariant() })
             Ensure-Dir -Path $wpDstDir
-            $wpFiles = Get-ChildItem -LiteralPath $wpSrcDir -File
             foreach ($wp in $wpFiles) {
                 Copy-Item -LiteralPath $wp.FullName -Destination (Join-Path $wpDstDir $wp.Name) -Force
             }

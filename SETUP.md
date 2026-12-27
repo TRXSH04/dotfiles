@@ -127,6 +127,10 @@ If you declined the UAC prompt or ran offline, re-run the installer selecting **
 ### Missing Nerd Font glyphs / boxes in Windows Terminal
 - [ ] Fully close and reopen Windows Terminal after installing `DEVCOM.JetBrainsMonoNerdFont` so the font cache refreshes.
 
+### Quick health check & updates
+- [ ] Run `dot-doctor` (or `.\install.ps1 -Check`) to verify every app, config, service, and compiled Windhawk mod in under a second.
+- [ ] Run `update-dots` to pull the latest repo changes and re-apply configs without reinstalling apps (`update-dots -Only <component>` for one component).
+
 ### Fastfetch butterfly looks garbled in an older / non-Sixel terminal
 - [ ] The default logo uses transparent Sixel (`pond-butterfly.sixel`), which requires **Windows Terminal 1.22+**.
 - [ ] In older terminals without Sixel support, edit `~/.config/fastfetch/config.jsonc` and change the `logo` section to `"type": "file"` and `"source": "~/.config/fastfetch/pond-butterfly.txt"` (plus remove `"width"`/`"height"`).

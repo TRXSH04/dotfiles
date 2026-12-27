@@ -154,7 +154,24 @@ window_rules:
         window_class: { not_regex: 'OpusApp' }
       - window_process: { equals: 'POWERPNT' }
         window_class: { not_regex: 'PPTFrameClass' }
-              
+
+      # Ignore launcher and status bar processes.
+      - window_process: { equals: 'Flow.Launcher' }
+      - window_process: { regex: '^yasb' }
+
+  # Float utility apps and dialogs centered so they don't break tiling layouts.
+  - commands: ['set-floating --centered']
+    match:
+      - window_process: { equals: 'CalculatorApp' }
+      - window_process: { equals: 'SnippingTool' }
+      - window_process: { equals: 'ScreenClippingHost' }
+      - window_process: { equals: 'Taskmgr' }
+      - window_process: { equals: 'argus' }
+      - window_process: { equals: 'Everything' }
+      - window_process: { equals: 'windhawk' }
+      - window_process: { equals: 'explorer' }
+        window_class: { regex: 'OperationStatusWindow|#32770' }
+
 binding_modes:
   # When enabled, the focused window can be resized via arrow keys or HJKL.
   - name: 'resize'

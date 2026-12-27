@@ -577,27 +577,148 @@ if (Test-Path -LiteralPath $spicetifySrc) {
 }
 
 # ==============================================================================
-# 7. Wallpapers
+# 7. Wallpapers (compressed in-repo JPEGs: max 2560px, quality 88)
 # ==============================================================================
 $wpSrc = Join-Path $UserProfile 'Wallpapers'
 $wpDst = Join-Path $RepoRoot 'wallpapers'
-$imageExtensions = @('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp')
+$imageExtensions = @('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif')
+$maxDim = 2560
+$jpegQuality = [long]88
 
 if (Test-Path -LiteralPath $wpSrc) {
-    if (Test-Path -LiteralPath $wpDst) {
-        Remove-Item -LiteralPath $wpDst -Recurse -Force
-    }
     Ensure-Dir -Path $wpDst
+    Add-Type -AssemblyName System.Drawing
 
-    $wpFiles = Get-ChildItem -LiteralPath $wpSrc -File |
+    $jpegCodec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() |
+        Where-Object { $_.MimeType -eq 'image/jpeg' } |
+        Select-Object -First 1
+    $encParams = New-Object System.Drawing.Imaging.EncoderParameters(1)
+    $encParams.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter(
+        [System.Drawing.Imaging.Encoder]::Quality,
+        $jpegQuality
+    )
+    $ffmpegCmd = Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+
+    $wpFiles = @(Get-ChildItem -LiteralPath $wpSrc -File |
         Where-Object { $imageExtensions -contains $_.Extension.ToLowerInvariant() } |
-        Sort-Object Name
+        Sort-Object Name)
 
+    # Compute unique destination names (disambiguate stem collisions like wallpaper (10).jpg vs .png)
+    $stemGroups = @{}
     foreach ($wp in $wpFiles) {
-        Copy-Item -LiteralPath $wp.FullName -Destination (Join-Path $wpDst $wp.Name) -Force
+        $stem = [System.IO.Path]::GetFileNameWithoutExtension($wp.Name)
+        $stemKey = $stem.ToLowerInvariant()
+        if (-not $stemGroups.ContainsKey($stemKey)) {
+            $stemGroups[$stemKey] = New-Object System.Collections.Generic.List[object]
+        }
+        [void]$stemGroups[$stemKey].Add($wp)
     }
 
-    Write-Host "  [OK] Wallpapers ($($wpFiles.Count) files) -> wallpapers\" -ForegroundColor Green
+    $targets = New-Object System.Collections.Generic.List[object]
+    $validNames = @{}
+    foreach ($wp in $wpFiles) {
+        $stem = [System.IO.Path]::GetFileNameWithoutExtension($wp.Name)
+        $ext = $wp.Extension.ToLowerInvariant().TrimStart('.')
+        $group = $stemGroups[$stem.ToLowerInvariant()]
+        if ($group.Count -gt 1 -and $ext -ne 'jpg') {
+            $outName = "${stem}-${ext}.jpg"
+        } else {
+            $outName = "${stem}.jpg"
+        }
+        $validNames[$outName.ToLowerInvariant()] = $true
+        [void]$targets.Add([PSCustomObject]@{ Source = $wp; OutName = $outName; Ext = $ext })
+    }
+
+    # Remove stale files no longer in ~/Wallpapers
+    $existingDst = @(Get-ChildItem -LiteralPath $wpDst -File -ErrorAction SilentlyContinue)
+    foreach ($ef in $existingDst) {
+        if (-not $validNames.ContainsKey($ef.Name.ToLowerInvariant())) {
+            Remove-Item -LiteralPath $ef.FullName -Force
+        }
+    }
+
+    $encodedCount = 0
+    $skippedCount = 0
+    $failedCount = 0
+
+    foreach ($t in $targets) {
+        $src = $t.Source
+        $dstPath = Join-Path $wpDst $t.OutName
+        if (Test-Path -LiteralPath $dstPath) {
+            $dstInfo = Get-Item -LiteralPath $dstPath
+            if ($dstInfo.Length -gt 0 -and $dstInfo.LastWriteTimeUtc -ge $src.LastWriteTimeUtc) {
+                $skippedCount++
+                continue
+            }
+        }
+
+        $converted = $false
+        if ($t.Ext -ne 'avif' -and $t.Ext -ne 'webp') {
+            try {
+                $img = [System.Drawing.Image]::FromFile($src.FullName)
+                try {
+                    $ow = $img.Width
+                    $oh = $img.Height
+                    if ($ow -gt $maxDim -or $oh -gt $maxDim) {
+                        $scale = [Math]::Min($maxDim / [double]$ow, $maxDim / [double]$oh)
+                        $nw = [Math]::Max(1, [int][Math]::Round($ow * $scale))
+                        $nh = [Math]::Max(1, [int][Math]::Round($oh * $scale))
+                    } else {
+                        $nw = $ow
+                        $nh = $oh
+                    }
+                    $bmp = New-Object System.Drawing.Bitmap($nw, $nh, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+                    try {
+                        $g = [System.Drawing.Graphics]::FromImage($bmp)
+                        try {
+                            $g.Clear([System.Drawing.Color]::Black)
+                            $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                            $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+                            $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                            $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+                            $g.DrawImage($img, 0, 0, $nw, $nh)
+                        } finally {
+                            $g.Dispose()
+                        }
+                        $bmp.Save($dstPath, $jpegCodec, $encParams)
+                        $converted = $true
+                    } finally {
+                        $bmp.Dispose()
+                    }
+                } finally {
+                    $img.Dispose()
+                }
+            } catch {
+                $converted = $false
+            }
+        }
+
+        if (-not $converted -and $null -ne $ffmpegCmd) {
+            $scaleFilter = "scale='min($maxDim,iw)':'min($maxDim,ih)':force_original_aspect_ratio=decrease"
+            & $ffmpegCmd.Source -y -v error -i $src.FullName -frames:v 1 -vf $scaleFilter -q:v 3 $dstPath
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $dstPath) -and (Get-Item -LiteralPath $dstPath).Length -gt 0) {
+                $converted = $true
+            }
+        }
+
+        if ($converted) {
+            $encodedCount++
+        } else {
+            Write-Warning "Could not compress wallpaper: $($src.Name)"
+            $failedCount++
+        }
+    }
+
+    $encParams.Dispose()
+
+    $outFiles = @(Get-ChildItem -LiteralPath $wpDst -File -ErrorAction SilentlyContinue)
+    $totalBytes = ($outFiles | Measure-Object -Property Length -Sum).Sum
+    if ($null -eq $totalBytes) { $totalBytes = 0L }
+    $totalMb = [Math]::Round($totalBytes / 1MB, 1)
+    Write-Host "  [OK] Wallpapers ($($outFiles.Count) files, $totalMb MB compressed; $encodedCount updated, $skippedCount cached) -> wallpapers\" -ForegroundColor Green
+    if ($failedCount -gt 0) {
+        Write-Warning "$failedCount wallpaper(s) failed to compress."
+    }
 } else {
     Write-Warning "Wallpapers directory not found at $wpSrc"
 }

@@ -76,3 +76,64 @@ function sync-dots {
         & $syncScript
     }
 }
+
+# 7. Dotfiles Health Check (lokal oder remote)
+function dot-doctor {
+    $localInstaller = Join-Path $HOME 'dotfiles\install.ps1'
+    if (Test-Path -LiteralPath $localInstaller) {
+        & $localInstaller -Check
+        return
+    }
+    $tmp = Join-Path $env:TEMP ("trxsh04-doctor-" + [guid]::NewGuid().ToString('N') + '.ps1')
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1' -OutFile $tmp -UseBasicParsing
+        & $tmp -Check
+    } finally {
+        if (Test-Path -LiteralPath $tmp) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# 8. Dotfiles aktualisieren & Configs neu ausrollen (ohne Apps, ausser -InstallApps)
+function update-dots {
+    param(
+        [string[]]$Only,
+        [switch]$InstallApps
+    )
+    $repoDir = Join-Path $HOME 'dotfiles'
+    $localInstaller = Join-Path $repoDir 'install.ps1'
+    if ((Test-Path -LiteralPath (Join-Path $repoDir '.git')) -and (Test-Path -LiteralPath $localInstaller)) {
+        $dirty = @(git -C $repoDir status --porcelain 2>$null | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        if ($dirty.Count -gt 0) {
+            Write-Host "Local changes detected in $repoDir -- skipping git pull so nothing is overwritten." -ForegroundColor Yellow
+            Write-Host "Commit/stash them or run sync-dots first." -ForegroundColor DarkGray
+            return
+        }
+        Write-Host "Pulling latest dotfiles..." -ForegroundColor Cyan
+        git -C $repoDir pull --ff-only
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "git pull --ff-only failed." -ForegroundColor Red
+            return
+        }
+        $params = @{}
+        if (-not $InstallApps) { $params['SkipApps'] = $true }
+        if ($Only -and $Only.Count -gt 0) { $params['Only'] = $Only }
+        & $localInstaller @params
+        return
+    }
+    $tmp = Join-Path $env:TEMP ("trxsh04-update-" + [guid]::NewGuid().ToString('N') + '.ps1')
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1' -OutFile $tmp -UseBasicParsing
+        $params = @{}
+        if (-not $InstallApps) { $params['SkipApps'] = $true }
+        if ($Only -and $Only.Count -gt 0) { $params['Only'] = $Only }
+        & $tmp @params
+    } finally {
+        if (Test-Path -LiteralPath $tmp) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
