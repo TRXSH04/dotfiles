@@ -7,6 +7,7 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+DOTFILES-CHECKLIST.md
 
 # YASB runtime caches & state
 yasb/scripts/agy_token_cache.json

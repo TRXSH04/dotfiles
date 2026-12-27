@@ -1,13 +1,21 @@
-# 1. Moderne Befehle mit eza
-function ls { eza --icons --group-directories-first $args }
-function ll { eza -la --icons --git --group-directories-first $args }
-function tree { eza --tree --icons $args }
+# 1. Moderne Befehle mit eza (nur wenn installiert)
+if (Get-Command eza -ErrorAction SilentlyContinue) {
+    function ls { eza --icons --group-directories-first $args }
+    function ll { eza -la --icons --git --group-directories-first $args }
+    function tree { eza --tree --icons $args }
+}
 
-# 2. Lazy-Load für PSFzf History-Suche (Strg + R)
-Set-PSReadLineKeyHandler -Chord 'Ctrl+r' -ScriptBlock {
-    Import-Module PSFzf
-    Set-PsFzfOption -PSReadlineChordReverseHistory 'Ctrl+r'
-    Invoke-FzfPsReadlineHandlerHistory
+# 2. Lazy-Load für PSFzf History-Suche (Strg + R, nur wenn installiert)
+if (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue) {
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+r' -ScriptBlock {
+        if (Get-Module -ListAvailable -Name PSFzf) {
+            Import-Module PSFzf
+            Set-PsFzfOption -PSReadlineChordReverseHistory 'Ctrl+r'
+            Invoke-FzfPsReadlineHandlerHistory
+        } else {
+            Write-Host "PSFzf is not installed. Run: Install-Module PSFzf -Scope CurrentUser" -ForegroundColor Yellow
+        }
+    }
 }
 
 # 3. TokyoNight Farbschema & UI für fzf
@@ -26,15 +34,22 @@ $env:FZF_DEFAULT_OPTS = @(
     '--bind="ctrl-/:toggle-preview"'
 ) -join ' '
 
-# 4. Oh My Posh (gecacht)
-. "$HOME\.omp.ps1"
+# 4. Oh My Posh (gecacht, nur wenn vorhanden)
+if (Test-Path -LiteralPath "$HOME\.omp.ps1") {
+    . "$HOME\.omp.ps1"
+}
 
 # 5. Dotfiles syncen (Export + Commit + Push)
 function sync-dots {
     param([string]$Message)
+    $syncScript = Join-Path $HOME 'dotfiles\sync.ps1'
+    if (-not (Test-Path -LiteralPath $syncScript)) {
+        Write-Host "Dotfiles repo not found at $HOME\dotfiles (missing sync.ps1)." -ForegroundColor Yellow
+        return
+    }
     if ($Message) {
-        & "$HOME\dotfiles\sync.ps1" -Message $Message
+        & $syncScript -Message $Message
     } else {
-        & "$HOME\dotfiles\sync.ps1"
+        & $syncScript
     }
 }

@@ -1,27 +1,114 @@
-# Manual Post-Install Setup Guide
+# Interactive Dotfiles Setup & Verification Checklist
 
-Most of the setup is already automated by `install.ps1`, including:
-- Installing selected apps, fonts, **GlazeTiler**, **Python + PyQt6**, **PSFzf**, and **ZapFast** (latest MSI from GitHub)
-- Downloading all 10 precompiled **Windhawk** mods (`.wh.cpp` + `.dll`s), restoring full `HKLM` metadata/settings, and restarting the Windhawk service (via a single UAC prompt if not already running as Admin)
-- Installing the **Everything Service** automatically alongside that same UAC prompt when both Everything and Windhawk are selected
-- Refreshing `PATH` mid-session after winget installs (and re-detecting Python / `pwsh.exe` paths before deploying configs)
-- Auto-installing all 5 third-party **Flow Launcher** plugins from `Flow.Launcher.PluginsManifest` and launching Flow Launcher
-- Wiring Flow Launcher's Explorer plugin to **Everything** (`Path` & `Content` search; keeping `Index` on Windows Index) and starting Everything in the background
-- Mapping GlazeWM's `alt+x` keybind to stock `wt` automatically when custom `wtd` isn't installed
-- Preserving existing **Spicetify** `[Backup]` metadata across re-runs and installing **Marketplace** if missing
-- Creating the `Startup\YASB-AGY-Popup.lnk` shortcut for the YASB Antigravity usage popup daemon
-- Regenerating `~/.omp.ps1` for your user profile
-- Printing a tailored **WHAT YOU NEED TO DO NEXT** checklist at the end showing only what still applies to your run
-
-The items below are fallback references or optional manual steps:
+> Every time you run `install.ps1`, it also writes a personalized copy to **`~/DOTFILES-CHECKLIST.md`** with only the components, warnings, and smoke tests from that run.
+> Use **this** file as the master interactive guide (check off boxes in GitHub, VS Code, or Obsidian).
 
 ---
 
-## 1. Windhawk (Automatic — Fallback List Only)
+## 1. Quick Pre-Flight Checks
 
-`install.ps1` now automatically downloads all 10 precompiled mods from `mods.windhawk.net`, writes their full `HKLM\SOFTWARE\Windhawk\Engine\Mods` metadata and settings, and restarts the Windhawk service. You do **not** need to click through the Windhawk UI unless the UAC prompt was declined or you ran offline.
+- [ ] Running **Windows 10/11** with `winget` available (`winget --version`).
+- [ ] **Internet connection** active (needed for apps, fonts, Flow plugins, and Windhawk precompiled mods).
+- [ ] If installing **Spicetify**: confirm you do **not** have the Microsoft Store Spotify app installed (use the website `.exe` / `Spotify.Spotify`).
+- [ ] If installing **Zen Browser** configs: open Zen **once** before running the installer so it creates its real default profile, then close Zen.
+- [ ] Decide whether you want **Admin** or **standard PowerShell** — standard works fine (you'll get one single UAC prompt for Windhawk + Everything Service).
 
-Fallback mod list (if you ever need to install one manually):
+Run the installer:
+
+```powershell
+irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
+```
+
+---
+
+## 2. What `install.ps1` Automates vs What You Might Still Do
+
+### Automated
+- Installs selected apps, fonts, **GlazeTiler**, **Python 3.13 + PyQt6**, **PSFzf**, and **ZapFast** (latest MSI from GitHub)
+- Downloads & activates all 10 precompiled **Windhawk** mods + full `HKLM` metadata/settings + restarts the Windhawk service *(reuses matching local mods on re-runs)*
+- Defers **Everything** startup until after the single UAC prompt installs the **Everything Service** *(when both Everything & Windhawk are selected)*
+- Auto-installs all 5 third-party **Flow Launcher** plugins from `Flow.Launcher.PluginsManifest` and starts Flow Launcher
+- Wires Flow Launcher's Explorer plugin to **Everything** (`Path` & `Content` search; keeping `Index` on Windows Index)
+- Auto-decouples cross-component defaults:
+  - **YASB** hides `agy_usage` (and skips `YASB-AGY-Popup.lnk`) if Antigravity / `agy` isn't present
+  - **Windows Terminal** switches `defaultProfile` to Windows PowerShell if PowerShell 7 isn't installed
+  - **GlazeWM** maps `alt+x` to `wt` if custom `wtd` isn't installed, and live-reloads if already running
+  - **PowerShell profile** guards `eza`, `PSFzf`, `.omp.ps1`, and `sync-dots` so missing tools never throw errors
+- Preserves existing **Spicetify** `[Backup]` metadata across re-runs (and retries `backup apply` if Spotify updated)
+- Saves backups to `~/.dotfiles-backup/<timestamp>` and generates **`~/DOTFILES-CHECKLIST.md`**
+
+---
+
+## 3. Post-Install Smoke-Test Checklist
+
+### Desktop & Launcher
+- [ ] **GlazeWM:** Reload with `Alt+Shift+R`; press `Alt+X` to open Terminal.
+- [ ] **YASB:** Top bar is visible with workspaces, clock, volume, battery, and tray icons.
+- [ ] **Flow Launcher:** Press `Ctrl+Space` and search for a file (`doc:` uses Everything content search).
+- [ ] **Everything:** Tray icon is running and indexing without UAC prompts.
+- [ ] **Windhawk:** Tray icon is active and taskbar, File Explorer, Start Menu, and Alt+Tab styling match.
+- [ ] **Wallpapers:** Confirm images exist in `~/Wallpapers`.
+
+### Terminal & Shell
+- [ ] **PowerShell 7 + Oh My Posh:** Open a new tab; check prompt rendering, `ls` icons, and `Ctrl+R` history search.
+- [ ] **Windows Terminal:** TokyoNightStorm colors, acrylic blur, and JetBrainsMono Nerd Font glyphs render cleanly.
+- [ ] **Fastfetch:** Run `fastfetch` — lavender Braille butterfly + 3 colored info blocks + flower bars.
+- [ ] **btop:** Run `btop` — transparent terminal-matched theme with rounded Braille graphs.
+
+### Apps & Extras *(if selected)*
+- [ ] **Spicetify:** Open Spotify — Hazy theme and Marketplace tab are loaded.
+- [ ] **Zen Browser:** Open `about:preferences#zenMarketplace` — 10 Zen Mods (including **SuperPins**) are loaded.
+- [ ] **Google Antigravity:** Sign in and run `agy usage --json` in a terminal.
+- [ ] **Argus:** Launch Argus (or press `Ctrl+Shift+Esc` after enabling Task Manager replacement).
+- [ ] **ZapFast:** Scan the WhatsApp QR code to link your device.
+- [ ] **Clean Taskbar:** Pinned icons are cleared and Widgets/Chat/Task View are hidden.
+
+---
+
+## 4. Optional Manual Setup
+
+- [ ] **Spicetify (if Spotify wasn't signed in yet):** Open Spotify (`Spotify.Spotify`), sign in once, then run:
+  ```powershell
+  spicetify backup apply
+  ```
+- [ ] **Everything Service (only if installed without Windhawk/UAC):** Open **Everything** -> `Tools` -> `Options` -> `General` -> check **Everything Service** -> `OK`.
+- [ ] **Google Antigravity:** Sign in so the `agy` CLI powers live quota data in YASB *(if you install Antigravity later, uncomment `- agy_usage` in `~/.config/yasb/config.yaml`)*.
+- [ ] **Argus (Task Manager):** Open Argus -> `Settings` -> enable **Replace Windows Task Manager** *(requires Admin)* so `Ctrl+Shift+Esc` launches Argus.
+- [ ] **ZapFast (WhatsApp):** Open ZapFast and scan the QR code from WhatsApp on your phone.
+- [ ] **Windows 11 Taskbar Widgets:** If Windows UCPD blocked `TaskbarDa`, toggle **Widgets** off manually in **Settings -> Personalization -> Taskbar**.
+
+---
+
+## 5. Troubleshooting — Things That Could Go Wrong
+
+### GlazeTiler fails to compile (`cargo install glazetiler` link error)
+- [ ] Install the **MSVC C++ Build Tools** ("Desktop development with C++") from https://visualstudio.microsoft.com/visual-cpp-build-tools/.
+- [ ] Restart your terminal and run:
+  ```powershell
+  cargo install --git https://github.com/Dutch-Raptor/glazetiler.git
+  ```
+
+### Spicetify refuses to patch Spotify
+- [ ] Confirm you installed the **website `.exe`** (`Spotify.Spotify`), not the Microsoft Store app (`SpotifyAB.SpotifyMusic`).
+- [ ] After a Spotify update, run:
+  ```powershell
+  spicetify backup apply
+  ```
+
+### Zen Browser mods didn't load / space name tag still visible
+- [ ] Zen Browser removed native support for `zen.workspaces.show-workspace-indicator` — on this setup, **SuperPins** (`ad97bb70-0066-4e42-9b5f-173a5e42c6fc`) hides `.zen-current-workspace-indicator` via CSS.
+- [ ] Open Zen **once** so it creates its real default profile (check `about:profiles`), close Zen, then re-run `install.ps1` selecting **only Zen Browser** with downloads **OFF** (`d`).
+- [ ] If you only want the tag hidden without SuperPins, set `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config` and add this to `chrome/userChrome.css`:
+  ```css
+  .zen-current-workspace-indicator,
+  #zen-current-workspace-indicator,
+  #zen-current-workspace-indicator-container {
+    display: none !important;
+  }
+  ```
+
+### Windhawk mods didn't activate (fallback list)
+If you declined the UAC prompt or ran offline, re-run the installer selecting **only Windhawk** and click **Yes** on the UAC prompt. Fallback manual mod list:
 
 - [ ] `explorer-details-better-file-sizes` (v1.6)
 - [ ] `overhaulded-alt-tab` (v1.3.3)
@@ -34,51 +121,21 @@ Fallback mod list (if you ever need to install one manually):
 - [ ] `windows-11-start-menu-styler` (v1.8)
 - [ ] `windows-11-taskbar-styler` (v1.11.2)
 
-*(If UAC was declined, simply re-run the installer selecting only **Windhawk** and approve the Administrator prompt.)*
+### Flow Launcher plugin fallback
+- [ ] If you ran offline or with `-SkipApps`, open Flow Launcher **Settings -> Plugins**, enable **Plugins Manager** (disabled by default in this config), then run `pm install <Name>` for each plugin in `flow-launcher/plugins.json`.
+
+### Missing Nerd Font glyphs / boxes in Windows Terminal
+- [ ] Fully close and reopen Windows Terminal after installing `DEVCOM.JetBrainsMonoNerdFont` so the font cache refreshes.
 
 ---
 
-## 2. Spicetify (If Spotify Wasn't Signed In Yet)
+## 6. How to Roll Back (Undo)
 
-Spicetify only patches the **website `.exe`** version of Spotify (`Spotify.Spotify`), not the Microsoft Store app.
+Every file overwritten by `install.ps1` is backed up to:
 
-1. Open Spotify and sign in once (this creates `%APPDATA%\Spotify\prefs`).
-2. Run:
-   ```powershell
-   spicetify backup apply
-   ```
-   *(On re-runs where a backup already exists, `install.ps1` preserves `[Backup]` metadata and automatically runs `spicetify apply` — or `spicetify restore backup apply` if metadata was cleared.)*
+```
+~/.dotfiles-backup/<yyyyMMdd-HHmmss>/
+```
 
----
-
-## 3. Everything Service (Only If Not Run as Admin)
-
-To get instant NTFS indexing without UAC prompts:
-
-- Open **Everything** -> `Tools` -> `Options` -> `General` -> check **Everything Service** -> `OK`
-- *(Or re-run `.\install.ps1 -Only everything -SkipApps` as Administrator.)*
-
----
-
-## 4. Google Antigravity & YASB Quota Widget *(Optional)*
-
-1. Open **Google Antigravity** and sign in.
-2. Verify the `agy` CLI works in your terminal (powers live quota data in the YASB widget).
-
----
-
-## 5. Argus & ZapFast *(Optional)*
-
-- **Argus (Task Manager):** Open Argus -> `Settings` -> enable **Replace Windows Task Manager** *(requires Admin)* so `Ctrl+Shift+Esc` launches Argus.
-- **ZapFast (WhatsApp):** Open ZapFast and scan the QR code from WhatsApp on your phone.
-
----
-
-## 6. Troubleshooting (Fresh PC Edge Cases)
-
-- **`cargo install glazetiler` fails to link:** On a brand-new Windows install, Rust may need the **MSVC C++ Build Tools**. Install the "Desktop development with C++" workload from https://visualstudio.microsoft.com/visual-cpp-build-tools/, restart your terminal, and run:
-  ```powershell
-  cargo install --git https://github.com/Dutch-Raptor/glazetiler.git
-  ```
-- **Flow Launcher plugin fallback:** If you ran offline or with `-SkipApps`, install any remaining plugins printed from `flow-launcher/plugins.json` using `pm install <Name>` inside Flow Launcher.
-- **GlazeWM `alt+b` (Zen Browser):** Only works if you selected the optional **Zen Browser** component (harmless if skipped).
+- **Configs:** Copy any original file back from its matching subfolder inside `~/.dotfiles-backup/<timestamp>/`.
+- **Taskbar pins:** Copy `taskbar\UserPinnedTaskBar\*` back into `%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar`, double-click `taskbar\Taskband.reg`, and restart `explorer.exe`.
