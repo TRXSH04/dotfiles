@@ -11,7 +11,7 @@
 - [ ] **Internet connection** active (needed for apps, fonts, Flow plugins, and Windhawk precompiled mods).
 - [ ] If installing **Spicetify**: confirm you do **not** have the Microsoft Store Spotify app installed (use the website `.exe` / `Spotify.Spotify`).
 - [ ] If installing **Zen Browser** configs: open Zen **once** before running the installer so it creates its real default profile, then close Zen.
-- [ ] Decide whether you want **Admin** or **standard PowerShell** — standard works fine (you'll get one single UAC prompt for Windhawk + Everything Service).
+- [ ] Decide whether you want **Admin** or **standard PowerShell** — standard works best (you'll get one single UAC prompt for Windhawk + Everything Service, and Spicetify won't block Admin execution).
 
 Run the installer:
 
@@ -26,16 +26,19 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 ### Automated
 - Installs selected apps, fonts, **GlazeTiler**, **Python 3.13 + PyQt6**, **PSFzf**, and **ZapFast** (latest MSI from GitHub)
 - Downloads & activates all 10 precompiled **Windhawk** mods + full `HKLM` metadata/settings + restarts the Windhawk service *(reuses matching local mods on re-runs)*
-- Defers **Everything** startup until after the single UAC prompt installs the **Everything Service** *(when both Everything & Windhawk are selected)*
+- Registers login auto-start for **GlazeWM**, **YASB**, and **Flow Launcher** under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (no Admin needed)
+- Installs and starts the **Everything Service** via UAC automatically even if Windhawk isn't selected *(bundled into one single UAC prompt when both Everything & Windhawk are selected)*
+- Safely skips **Spicetify** CLI/Marketplace installation and `backup apply` if PowerShell is running as Administrator *(preventing broken Spotify permissions)* and adds a clear non-Admin follow-up command
 - Auto-installs all 5 third-party **Flow Launcher** plugins from `Flow.Launcher.PluginsManifest` and starts Flow Launcher
 - Wires Flow Launcher's Explorer plugin to **Everything** (`Path` & `Content` search; keeping `Index` on Windows Index)
+- Applies optional **Windows UI Tweaks** (Dark Mode, Explorer file extensions, Snap Assist off, Bing search off) with an HKCU snapshot for one-command rollback
 - Auto-decouples cross-component defaults:
   - **YASB** hides `agy_usage` (and skips `YASB-AGY-Popup.lnk`) if Antigravity / `agy` isn't present
   - **Windows Terminal** switches `defaultProfile` to Windows PowerShell if PowerShell 7 isn't installed
   - **GlazeWM** maps `alt+x` to `wt` if custom `wtd` isn't installed, and live-reloads if already running
-  - **PowerShell profile** guards `eza`, `PSFzf`, `.omp.ps1`, and `sync-dots` so missing tools never throw errors
+  - **PowerShell profile** guards `eza`, `PSFzf`, `.omp.ps1`, `git`, `sync-dots`, and non-Sixel Fastfetch fallbacks so missing tools never throw errors
 - Preserves existing **Spicetify** `[Backup]` metadata across re-runs (and retries `backup apply` if Spotify updated)
-- Saves backups to `~/.dotfiles-backup/<timestamp>` and generates **`~/DOTFILES-CHECKLIST.md`**
+- Saves backups (including `manifest.json`, `Taskband.reg`, taskbar toggles, and UI tweak snapshots) to `~/.dotfiles-backup/<timestamp>` and generates **`~/DOTFILES-CHECKLIST.md`**
 
 ---
 
@@ -62,16 +65,17 @@ irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex
 - [ ] **Argus:** Launch Argus (or press `Ctrl+Shift+Esc` after enabling Task Manager replacement).
 - [ ] **ZapFast:** Scan the WhatsApp QR code to link your device.
 - [ ] **Clean Taskbar:** Pinned icons are cleared and Widgets/Chat/Task View are hidden.
+- [ ] **Windows UI Tweaks:** Dark Mode and file extensions are enabled; Snap Assist and Bing Start search are disabled.
 
 ---
 
 ## 4. Optional Manual Setup
 
-- [ ] **Spicetify (if Spotify wasn't signed in yet):** Open Spotify (`Spotify.Spotify`), sign in once, then run:
+- [ ] **Spicetify (if Spotify wasn't signed in yet or installer ran as Admin):** Open a **standard (non-Admin)** PowerShell, make sure Spotify (`Spotify.Spotify`) is signed in once, then run:
   ```powershell
   spicetify backup apply
   ```
-- [ ] **Everything Service (only if installed without Windhawk/UAC):** Open **Everything** -> `Tools` -> `Options` -> `General` -> check **Everything Service** -> `OK`.
+- [ ] **Everything Service (only if the UAC prompt was declined):** Open **Everything** -> `Tools` -> `Options` -> `General` -> check **Everything Service** -> `OK`.
 - [ ] **Google Antigravity:** Sign in so the `agy` CLI powers live quota data in YASB *(if you install Antigravity later, uncomment `- agy_usage` in `~/.config/yasb/config.yaml`)*.
 - [ ] **Argus (Task Manager):** Open Argus -> `Settings` -> enable **Replace Windows Task Manager** *(requires Admin)* so `Ctrl+Shift+Esc` launches Argus.
 - [ ] **ZapFast (WhatsApp):** Open ZapFast and scan the QR code from WhatsApp on your phone.

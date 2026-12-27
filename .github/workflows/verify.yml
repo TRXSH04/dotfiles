@@ -63,18 +63,15 @@ jobs:
       - name: Validate JSON/JSONC configs and Fastfetch BOM
         shell: pwsh
         run: |
-          $jsonFiles = @(
-            'windows-terminal/settings.json',
-            'windhawk/mods.json',
-            'flow-launcher/plugins.json',
-            'flow-launcher/Settings/Settings.json',
-            'powershell/tokyonight_storm.omp.json'
-          )
+          $jsonFiles = @(git ls-files '*.json')
+          if ($jsonFiles.Count -eq 0) {
+            throw 'No tracked JSON files found.'
+          }
           foreach ($jf in $jsonFiles) {
             $txt = [System.IO.File]::ReadAllText((Join-Path $PWD.Path $jf), [System.Text.Encoding]::UTF8)
             $null = $txt | ConvertFrom-Json -ErrorAction Stop
-            Write-Host "OK JSON: $jf"
           }
+          Write-Host "OK JSON: $($jsonFiles.Count) file(s) validated."
           # JSONC: strip // line comments outside strings before validating
           $ffRaw = [System.IO.File]::ReadAllBytes((Join-Path $PWD.Path 'fastfetch/config.jsonc'))
           $ffStr = [System.Text.Encoding]::UTF8.GetString($ffRaw)
@@ -95,6 +92,20 @@ jobs:
             }
             Write-Host "OK NoBOM: $nf"
           }
+
+      - name: Validate Python scripts
+        shell: pwsh
+        run: |
+          $pyFiles = @(git ls-files '*.py')
+          if ($pyFiles.Count -eq 0) {
+            Write-Host 'No tracked Python files.'
+            exit 0
+          }
+          foreach ($pf in $pyFiles) {
+            python -m py_compile (Join-Path $PWD.Path $pf)
+            if ($LASTEXITCODE -ne 0) { throw "Python syntax check failed for $pf" }
+          }
+          Write-Host "OK Python: $($pyFiles.Count) file(s) compiled cleanly."
 
       - name: Privacy leak scan
         shell: pwsh

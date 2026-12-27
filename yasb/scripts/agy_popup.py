@@ -567,11 +567,11 @@ class AgyUsagePopup(QWidget):
         self._server.newConnection.connect(self._on_ipc_connection)
 
     def _on_ipc_connection(self) -> None:
-        conn = self._server.nextPendingConnection()
-        if conn:
+        while (conn := self._server.nextPendingConnection()) is not None:
             conn.waitForReadyRead(100)
             msg = bytes(conn.readAll())
             conn.disconnectFromServer()
+            conn.deleteLater()
             if b"QUIT" in msg:
                 QApplication.quit()
             elif b"TOGGLE" in msg:
@@ -664,10 +664,24 @@ class AgyUsagePopup(QWidget):
         if self._worker is not None and self._worker.isRunning():
             return
         self.refresh_btn.setEnabled(False)
-        self._worker = FetchWorker(self)
-        self._worker.finished_data.connect(self._on_fetch_ok)
-        self._worker.failed.connect(self._on_fetch_err)
-        self._worker.start()
+        worker = FetchWorker(self)
+        self._worker = worker
+        worker.finished_data.connect(self._on_fetch_ok)
+        worker.failed.connect(self._on_fetch_err)
+        worker.finished.connect(lambda w=worker: self._on_worker_finished(w))
+        worker.start()
+
+    def _on_worker_finished(self, worker: FetchWorker) -> None:
+        if self._worker is worker:
+            self._worker = None
+        worker.deleteLater()
+
+    def _cleanup_before_quit(self) -> None:
+        self._tick_timer.stop()
+        if self._server is not None:
+            self._server.close()
+        if self._worker is not None and self._worker.isRunning():
+            self._worker.wait(2000)
 
     def _on_fetch_ok(self, data: dict) -> None:
         self.refresh_btn.setEnabled(True)
@@ -723,9 +737,13 @@ MUTEX_NAME = "Local\\YASB_AGY_USAGE_POPUP_MUTEX"
 
 def acquire_single_instance_mutex():
     """Ensure only one agy_popup.py daemon can ever run at a time."""
-    kernel32 = ctypes.windll.kernel32
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
     handle = kernel32.CreateMutexW(None, False, MUTEX_NAME)
-    if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         if handle:
             kernel32.CloseHandle(handle)
         return None
@@ -749,6 +767,7 @@ def main() -> None:
         sys.exit(0)
 
     popup = AgyUsagePopup()
+    app.aboutToQuit.connect(popup._cleanup_before_quit)
     if "--daemon" not in sys.argv:
         popup.open_popup()
     sys.exit(app.exec())

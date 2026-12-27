@@ -1,602 +1,602 @@
 [
-    {
-        "id":  "explorer-details-better-file-sizes",
-        "version":  "1.6",
-        "disabled":  0,
-        "include":  "*",
-        "exclude":  "conhost.exe|Plex*.exe|backgroundTaskHost.exe|LockApp.exe|SearchHost.exe|ShellExperienceHost.exe|StartMenuExperienceHost.exe|msedgewebview2.exe|windhawk.exe|windhawk-ui.exe|*\\UI\\VSCodium.exe",
-        "architecture":  "",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "calculateFolderSizes",
-                             "kind":  "String",
-                             "value":  "everything"
-                         },
-                         {
-                             "name":  "disableKbOnlySizes",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "sortSizesMixFolders",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "useIecTerms",
-                             "kind":  "DWord",
-                             "value":  0
-                         }
-                     ]
-    },
-    {
-        "id":  "overhaulded-alt-tab",
-        "version":  "1.3.3",
-        "disabled":  0,
-        "include":  "windhawk.exe|explorer.exe",
-        "exclude":  "",
-        "architecture":  "",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "Animation.CardNavigation.MotionSpeed",
-                             "kind":  "String",
-                             "value":  "100"
-                         },
-                         {
-                             "name":  "Animation.CardNavigation.MotionStyle",
-                             "kind":  "String",
-                             "value":  "Bouncy"
-                         },
-                         {
-                             "name":  "Animation.PerformanceMode",
-                             "kind":  "String",
-                             "value":  "smooth"
-                         },
-                         {
-                             "name":  "Animation.Speed",
-                             "kind":  "String",
-                             "value":  "100"
-                         },
-                         {
-                             "name":  "Animation.Style",
-                             "kind":  "String",
-                             "value":  "Cinematic"
-                         },
-                         {
-                             "name":  "Appearance.Cards.ExpandSelectedWindow",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "Appearance.Cards.Normal.Color",
-                             "kind":  "String",
-                             "value":  "#050507"
-                         },
-                         {
-                             "name":  "Appearance.Cards.Selected.Color",
-                             "kind":  "String",
-                             "value":  "#090A0B"
-                         },
-                         {
-                             "name":  "Appearance.Scale",
-                             "kind":  "String",
-                             "value":  "100"
-                         },
-                         {
-                             "name":  "Appearance.Theme",
-                             "kind":  "String",
-                             "value":  "Dark"
-                         },
-                         {
-                             "name":  "Background.Dwm.BackgroundColor",
-                             "kind":  "String",
-                             "value":  "#141A22"
-                         },
-                         {
-                             "name":  "Background.Dwm.Opacity",
-                             "kind":  "DWord",
-                             "value":  20
-                         },
-                         {
-                             "name":  "Background.FrostedGlass.BlurAmount",
-                             "kind":  "DWord",
-                             "value":  22
-                         },
-                         {
-                             "name":  "Background.FrostedGlass.CornerRadius",
-                             "kind":  "DWord",
-                             "value":  23
-                         },
-                         {
-                             "name":  "Background.FrostedGlass.TintColor",
-                             "kind":  "String",
-                             "value":  "#141A22"
-                         },
-                         {
-                             "name":  "Background.FrostedGlass.TintOpacity",
-                             "kind":  "DWord",
-                             "value":  18
-                         },
-                         {
-                             "name":  "Background.Mode",
-                             "kind":  "String",
-                             "value":  "frosted"
-                         },
-                         {
-                             "name":  "Behavior.MonitorFilter",
-                             "kind":  "String",
-                             "value":  "All"
-                         }
-                     ]
-    },
-    {
-        "id":  "taskbar-autohide-instant-show",
-        "version":  "2.2",
-        "disabled":  0,
-        "include":  "explorer.exe",
-        "exclude":  "",
-        "architecture":  "x86-64",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "animationType",
-                             "kind":  "String",
-                             "value":  "slideFade"
-                         },
-                         {
-                             "name":  "edgeDetection",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "frameRate",
-                             "kind":  "DWord",
-                             "value":  60
-                         },
-                         {
-                             "name":  "hideDelay",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "hideDuration",
-                             "kind":  "DWord",
-                             "value":  200
-                         },
-                         {
-                             "name":  "hideSpeedup",
-                             "kind":  "DWord",
-                             "value":  400
-                         },
-                         {
-                             "name":  "oldTaskbarOnWin11",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "showDuration",
-                             "kind":  "DWord",
-                             "value":  200
-                         },
-                         {
-                             "name":  "showSpeedup",
-                             "kind":  "DWord",
-                             "value":  400
-                         },
-                         {
-                             "name":  "unhideDelay",
-                             "kind":  "DWord",
-                             "value":  1
-                         }
-                     ]
-    },
-    {
-        "id":  "taskbar-tray-system-icon-tweaks",
-        "version":  "1.3.2",
-        "disabled":  0,
-        "include":  "explorer.exe",
-        "exclude":  "",
-        "architecture":  "x86-64",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "grayscaleBatteryIcon",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "hideBatteryIcon",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "hideBellIcon",
-                             "kind":  "String",
-                             "value":  "never"
-                         },
-                         {
-                             "name":  "hideGeolocationIcon",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "hideLanguageBar",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "hideLanguageSupplementaryIcons",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "hideMicrophoneIcon",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "hideNetworkIcon",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "hideRecallIcon",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "hideStudioEffectsIcon",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "hideVolumeIcon",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "showDesktopButtonWidth",
-                             "kind":  "DWord",
-                             "value":  12
-                         }
-                     ]
-    },
-    {
-        "id":  "taskbar-volume-control",
-        "version":  "1.3.1",
-        "disabled":  0,
-        "include":  "explorer.exe|ShellExperienceHost.exe|SndVol.exe",
-        "exclude":  "",
-        "architecture":  "",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "additionalScrollRegions",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "ctrlScrollVolumeChange",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "fullScreenScrolling",
-                             "kind":  "String",
-                             "value":  "disabled"
-                         },
-                         {
-                             "name":  "middleClickToMute",
-                             "kind":  "DWord",
-                             "value":  1
-                         },
-                         {
-                             "name":  "noAutomaticMuteToggle",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "oldTaskbarOnWin11",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "scrollAnywhereKeys.alt",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "scrollAnywhereKeys.ctrl",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "scrollAnywhereKeys.shift",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "scrollAnywhereKeys.win",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "scrollArea",
-                             "kind":  "String",
-                             "value":  "taskbar"
-                         },
-                         {
-                             "name":  "volumeChangeStep",
-                             "kind":  "DWord",
-                             "value":  2
-                         },
-                         {
-                             "name":  "volumeIndicator",
-                             "kind":  "String",
-                             "value":  "win11"
-                         }
-                     ]
-    },
-    {
-        "id":  "windows-11-file-explorer-styler",
-        "version":  "1.7.2",
-        "disabled":  0,
-        "include":  "explorer.exe",
-        "exclude":  "",
-        "architecture":  "x86-64",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "backgroundTranslucentEffect",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "backgroundTranslucentEffectRegion",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "controlStyles[0].styles[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "controlStyles[0].target",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "explorerFrameContainerHeight",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "styleConstants[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "theme",
-                             "kind":  "String",
-                             "value":  "Translucent Explorer11"
-                         },
-                         {
-                             "name":  "themeResourceVariables[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "xamlDiagnosticsHandling",
-                             "kind":  "String",
-                             "value":  "alert"
-                         }
-                     ]
-    },
-    {
-        "id":  "windows-11-notification-center-styler",
-        "version":  "1.8",
-        "disabled":  0,
-        "include":  "ShellExperienceHost.exe|ShellHost.exe",
-        "exclude":  "",
-        "architecture":  "x86-64",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "controlStyles[0].styles[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "controlStyles[0].target",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "styleConstants[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "theme",
-                             "kind":  "String",
-                             "value":  "TintedGlass"
-                         },
-                         {
-                             "name":  "themeResourceVariables[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         }
-                     ]
-    },
-    {
-        "id":  "windows-11-settings-styler",
-        "version":  "1.2.1",
-        "disabled":  0,
-        "include":  "SystemSettings.exe",
-        "exclude":  "",
-        "architecture":  "x86-64",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "controlStyles[0].styles[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "controlStyles[0].target",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "styleConstants[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "theme",
-                             "kind":  "String",
-                             "value":  "Translucent_Seamless"
-                         },
-                         {
-                             "name":  "themeResourceVariables[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         }
-                     ]
-    },
-    {
-        "id":  "windows-11-start-menu-styler",
-        "version":  "1.8",
-        "disabled":  0,
-        "include":  "StartMenuExperienceHost.exe|SearchHost.exe|SearchApp.exe",
-        "exclude":  "",
-        "architecture":  "x86-64",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "controlStyles[0].styles[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "controlStyles[0].target",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "disableNewStartMenuLayout",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "styleConstants[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "theme",
-                             "kind":  "String",
-                             "value":  "TintedGlass"
-                         },
-                         {
-                             "name":  "themeResourceVariables[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "webContentCustomJs",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "webContentStyles[0].styles[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "webContentStyles[0].target",
-                             "kind":  "String",
-                             "value":  ""
-                         }
-                     ]
-    },
-    {
-        "id":  "windows-11-taskbar-styler",
-        "version":  "1.11.2",
-        "disabled":  0,
-        "include":  "explorer.exe",
-        "exclude":  "",
-        "architecture":  "x86-64",
-        "includeCustom":  "",
-        "excludeCustom":  "",
-        "includeExcludeCustomOnly":  0,
-        "patternsMatchCriticalSystemProcesses":  0,
-        "settings":  [
-                         {
-                             "name":  "clickThroughTaskbar",
-                             "kind":  "DWord",
-                             "value":  0
-                         },
-                         {
-                             "name":  "controlStyles[0].styles[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "controlStyles[0].target",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "styleConstants[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "theme",
-                             "kind":  "String",
-                             "value":  "TintedGlass"
-                         },
-                         {
-                             "name":  "themeResourceVariables[0]",
-                             "kind":  "String",
-                             "value":  ""
-                         },
-                         {
-                             "name":  "xamlDiagnosticsHandling",
-                             "kind":  "String",
-                             "value":  "alert"
-                         }
-                     ]
-    }
+  {
+    "id": "explorer-details-better-file-sizes",
+    "version": "1.6",
+    "disabled": 0,
+    "include": "*",
+    "exclude": "conhost.exe|Plex*.exe|backgroundTaskHost.exe|LockApp.exe|SearchHost.exe|ShellExperienceHost.exe|StartMenuExperienceHost.exe|msedgewebview2.exe|windhawk.exe|windhawk-ui.exe|*\\UI\\VSCodium.exe",
+    "architecture": "",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "calculateFolderSizes",
+        "kind": "String",
+        "value": "everything"
+      },
+      {
+        "name": "disableKbOnlySizes",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "sortSizesMixFolders",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "useIecTerms",
+        "kind": "DWord",
+        "value": 0
+      }
+    ]
+  },
+  {
+    "id": "overhaulded-alt-tab",
+    "version": "1.3.3",
+    "disabled": 0,
+    "include": "windhawk.exe|explorer.exe",
+    "exclude": "",
+    "architecture": "",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "Animation.CardNavigation.MotionSpeed",
+        "kind": "String",
+        "value": "100"
+      },
+      {
+        "name": "Animation.CardNavigation.MotionStyle",
+        "kind": "String",
+        "value": "Bouncy"
+      },
+      {
+        "name": "Animation.PerformanceMode",
+        "kind": "String",
+        "value": "smooth"
+      },
+      {
+        "name": "Animation.Speed",
+        "kind": "String",
+        "value": "100"
+      },
+      {
+        "name": "Animation.Style",
+        "kind": "String",
+        "value": "Cinematic"
+      },
+      {
+        "name": "Appearance.Cards.ExpandSelectedWindow",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "Appearance.Cards.Normal.Color",
+        "kind": "String",
+        "value": "#050507"
+      },
+      {
+        "name": "Appearance.Cards.Selected.Color",
+        "kind": "String",
+        "value": "#090A0B"
+      },
+      {
+        "name": "Appearance.Scale",
+        "kind": "String",
+        "value": "100"
+      },
+      {
+        "name": "Appearance.Theme",
+        "kind": "String",
+        "value": "Dark"
+      },
+      {
+        "name": "Background.Dwm.BackgroundColor",
+        "kind": "String",
+        "value": "#141A22"
+      },
+      {
+        "name": "Background.Dwm.Opacity",
+        "kind": "DWord",
+        "value": 20
+      },
+      {
+        "name": "Background.FrostedGlass.BlurAmount",
+        "kind": "DWord",
+        "value": 22
+      },
+      {
+        "name": "Background.FrostedGlass.CornerRadius",
+        "kind": "DWord",
+        "value": 23
+      },
+      {
+        "name": "Background.FrostedGlass.TintColor",
+        "kind": "String",
+        "value": "#141A22"
+      },
+      {
+        "name": "Background.FrostedGlass.TintOpacity",
+        "kind": "DWord",
+        "value": 18
+      },
+      {
+        "name": "Background.Mode",
+        "kind": "String",
+        "value": "frosted"
+      },
+      {
+        "name": "Behavior.MonitorFilter",
+        "kind": "String",
+        "value": "All"
+      }
+    ]
+  },
+  {
+    "id": "taskbar-autohide-instant-show",
+    "version": "2.2",
+    "disabled": 0,
+    "include": "explorer.exe",
+    "exclude": "",
+    "architecture": "x86-64",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "animationType",
+        "kind": "String",
+        "value": "slideFade"
+      },
+      {
+        "name": "edgeDetection",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "frameRate",
+        "kind": "DWord",
+        "value": 60
+      },
+      {
+        "name": "hideDelay",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "hideDuration",
+        "kind": "DWord",
+        "value": 200
+      },
+      {
+        "name": "hideSpeedup",
+        "kind": "DWord",
+        "value": 400
+      },
+      {
+        "name": "oldTaskbarOnWin11",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "showDuration",
+        "kind": "DWord",
+        "value": 200
+      },
+      {
+        "name": "showSpeedup",
+        "kind": "DWord",
+        "value": 400
+      },
+      {
+        "name": "unhideDelay",
+        "kind": "DWord",
+        "value": 1
+      }
+    ]
+  },
+  {
+    "id": "taskbar-tray-system-icon-tweaks",
+    "version": "1.3.2",
+    "disabled": 0,
+    "include": "explorer.exe",
+    "exclude": "",
+    "architecture": "x86-64",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "grayscaleBatteryIcon",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "hideBatteryIcon",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "hideBellIcon",
+        "kind": "String",
+        "value": "never"
+      },
+      {
+        "name": "hideGeolocationIcon",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "hideLanguageBar",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "hideLanguageSupplementaryIcons",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "hideMicrophoneIcon",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "hideNetworkIcon",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "hideRecallIcon",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "hideStudioEffectsIcon",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "hideVolumeIcon",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "showDesktopButtonWidth",
+        "kind": "DWord",
+        "value": 12
+      }
+    ]
+  },
+  {
+    "id": "taskbar-volume-control",
+    "version": "1.3.1",
+    "disabled": 0,
+    "include": "explorer.exe|ShellExperienceHost.exe|SndVol.exe",
+    "exclude": "",
+    "architecture": "",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "additionalScrollRegions",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "ctrlScrollVolumeChange",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "fullScreenScrolling",
+        "kind": "String",
+        "value": "disabled"
+      },
+      {
+        "name": "middleClickToMute",
+        "kind": "DWord",
+        "value": 1
+      },
+      {
+        "name": "noAutomaticMuteToggle",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "oldTaskbarOnWin11",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "scrollAnywhereKeys.alt",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "scrollAnywhereKeys.ctrl",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "scrollAnywhereKeys.shift",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "scrollAnywhereKeys.win",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "scrollArea",
+        "kind": "String",
+        "value": "taskbar"
+      },
+      {
+        "name": "volumeChangeStep",
+        "kind": "DWord",
+        "value": 2
+      },
+      {
+        "name": "volumeIndicator",
+        "kind": "String",
+        "value": "win11"
+      }
+    ]
+  },
+  {
+    "id": "windows-11-file-explorer-styler",
+    "version": "1.7.2",
+    "disabled": 0,
+    "include": "explorer.exe",
+    "exclude": "",
+    "architecture": "x86-64",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "backgroundTranslucentEffect",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "backgroundTranslucentEffectRegion",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "controlStyles[0].styles[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "controlStyles[0].target",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "explorerFrameContainerHeight",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "styleConstants[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "theme",
+        "kind": "String",
+        "value": "Translucent Explorer11"
+      },
+      {
+        "name": "themeResourceVariables[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "xamlDiagnosticsHandling",
+        "kind": "String",
+        "value": "alert"
+      }
+    ]
+  },
+  {
+    "id": "windows-11-notification-center-styler",
+    "version": "1.8",
+    "disabled": 0,
+    "include": "ShellExperienceHost.exe|ShellHost.exe",
+    "exclude": "",
+    "architecture": "x86-64",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "controlStyles[0].styles[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "controlStyles[0].target",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "styleConstants[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "theme",
+        "kind": "String",
+        "value": "TintedGlass"
+      },
+      {
+        "name": "themeResourceVariables[0]",
+        "kind": "String",
+        "value": ""
+      }
+    ]
+  },
+  {
+    "id": "windows-11-settings-styler",
+    "version": "1.2.1",
+    "disabled": 0,
+    "include": "SystemSettings.exe",
+    "exclude": "",
+    "architecture": "x86-64",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "controlStyles[0].styles[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "controlStyles[0].target",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "styleConstants[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "theme",
+        "kind": "String",
+        "value": "Translucent_Seamless"
+      },
+      {
+        "name": "themeResourceVariables[0]",
+        "kind": "String",
+        "value": ""
+      }
+    ]
+  },
+  {
+    "id": "windows-11-start-menu-styler",
+    "version": "1.8",
+    "disabled": 0,
+    "include": "StartMenuExperienceHost.exe|SearchHost.exe|SearchApp.exe",
+    "exclude": "",
+    "architecture": "x86-64",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "controlStyles[0].styles[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "controlStyles[0].target",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "disableNewStartMenuLayout",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "styleConstants[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "theme",
+        "kind": "String",
+        "value": "TintedGlass"
+      },
+      {
+        "name": "themeResourceVariables[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "webContentCustomJs",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "webContentStyles[0].styles[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "webContentStyles[0].target",
+        "kind": "String",
+        "value": ""
+      }
+    ]
+  },
+  {
+    "id": "windows-11-taskbar-styler",
+    "version": "1.11.2",
+    "disabled": 0,
+    "include": "explorer.exe",
+    "exclude": "",
+    "architecture": "x86-64",
+    "includeCustom": "",
+    "excludeCustom": "",
+    "includeExcludeCustomOnly": 0,
+    "patternsMatchCriticalSystemProcesses": 0,
+    "settings": [
+      {
+        "name": "clickThroughTaskbar",
+        "kind": "DWord",
+        "value": 0
+      },
+      {
+        "name": "controlStyles[0].styles[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "controlStyles[0].target",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "styleConstants[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "theme",
+        "kind": "String",
+        "value": "TintedGlass"
+      },
+      {
+        "name": "themeResourceVariables[0]",
+        "kind": "String",
+        "value": ""
+      },
+      {
+        "name": "xamlDiagnosticsHandling",
+        "kind": "String",
+        "value": "alert"
+      }
+    ]
+  }
 ]

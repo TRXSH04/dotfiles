@@ -105,6 +105,9 @@ function Backup-Path {
 
     $isDir = Test-Path -LiteralPath $TargetPath -PathType Container
     if ($isDir) {
+        if (Test-Path -LiteralPath $dest) {
+            Remove-Item -LiteralPath $dest -Recurse -Force
+        }
         Copy-Item -LiteralPath $TargetPath -Destination $dest -Recurse -Force
     } else {
         Copy-Item -LiteralPath $TargetPath -Destination $dest -Force
@@ -777,6 +780,61 @@ function Test-IsAdmin {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Copy-DirContentsSafe {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceDir,
+        [Parameter(Mandatory = $true)][string]$DestinationDir
+    )
+    Ensure-Dir -Path $DestinationDir
+    foreach ($entry in @(Get-ChildItem -LiteralPath $SourceDir -Force -ErrorAction SilentlyContinue)) {
+        Copy-Item -LiteralPath $entry.FullName -Destination $DestinationDir -Recurse -Force -ErrorAction Stop
+    }
+}
+
+function Test-AntigravityInstalled {
+    return (
+        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity\Antigravity.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe')) -or
+        ($null -ne (Get-Command agy -ErrorAction SilentlyContinue | Select-Object -First 1))
+    )
+}
+
+function Test-ZapFastInstalled {
+    return (
+        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\ZapFast\zapfast.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'ZapFast\zapfast.exe')) -or
+        ($null -ne (Get-Command zapfast.exe -ErrorAction SilentlyContinue | Select-Object -First 1))
+    )
+}
+
+function Get-MissingFlowLauncherPlugins {
+    param(
+        [Parameter(Mandatory = $true)][string]$PluginsManifestPath,
+        [Parameter(Mandatory = $true)][string]$FlowDstDir
+    )
+    if (-not (Test-Path -LiteralPath $PluginsManifestPath)) { return @() }
+    $pluginList = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $PluginsManifestPath))
+    if ($pluginList.Count -eq 0) { return @() }
+
+    $dstPluginsRoot = Join-Path $FlowDstDir 'Plugins'
+    $installedIds = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    if (Test-Path -LiteralPath $dstPluginsRoot) {
+        foreach ($pDir in @(Get-ChildItem -LiteralPath $dstPluginsRoot -Directory -ErrorAction SilentlyContinue)) {
+            $metaPath = Join-Path $pDir.FullName 'plugin.json'
+            if (Test-Path -LiteralPath $metaPath) {
+                try {
+                    $meta = (Read-Utf8Text -Path $metaPath) | ConvertFrom-Json
+                    if (-not [string]::IsNullOrWhiteSpace($meta.ID)) {
+                        [void]$installedIds.Add([string]$meta.ID)
+                    }
+                } catch { }
+            }
+        }
+    }
+
+    return @($pluginList | Where-Object { -not $installedIds.Contains([string]$_.ID) })
+}
+
 function Test-JetBrainsNerdFontInstalled {
     $fontDirs = @(
         (Join-Path $env:WINDIR 'Fonts'),
@@ -796,8 +854,16 @@ function Test-JetBrainsNerdFontInstalled {
 function Test-WingetPackageInstalled {
     param([Parameter(Mandatory = $true)][string]$Id)
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
-    $output = winget list --id $Id -e --accept-source-agreements 2>$null
-    return ($LASTEXITCODE -eq 0 -and ($output -join "`n") -match [regex]::Escape($Id))
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = winget list --id $Id -e --accept-source-agreements 2>$null
+        return ($LASTEXITCODE -eq 0 -and ($output -join "`n") -match [regex]::Escape($Id))
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prev
+    }
 }
 
 function Refresh-SessionPath {
@@ -844,33 +910,45 @@ function Install-WingetPackage {
         return
     }
     Write-Host "  [INSTALL] Installing $Label ($Id)..." -ForegroundColor Cyan
-    winget install --id $Id -e --accept-source-agreements --accept-package-agreements
-    if ($LASTEXITCODE -eq 0) {
-        Refresh-SessionPath
-        [void]$Summary.Add("[OK] Installed $Label ($Id).")
-    } elseif ($LASTEXITCODE -eq -1978335107) {
-        Write-Host "  [RETRY] Retrying $Label with --scope machine..." -ForegroundColor Yellow
-        winget install --id $Id -e --scope machine --accept-source-agreements --accept-package-agreements
-        if ($LASTEXITCODE -eq 0) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        winget install --id $Id -e --accept-source-agreements --accept-package-agreements
+        $wgCode = $LASTEXITCODE
+        if ($wgCode -eq 0) {
             Refresh-SessionPath
-            [void]$Summary.Add("[OK] Installed $Label ($Id) [machine scope].")
-        } elseif ($LASTEXITCODE -eq -1978335107) {
-            [void]$Summary.Add("[INFO] $Label is user-scoped; run 'winget install --id $Id -e' in a non-admin terminal.")
+            [void]$Summary.Add("[OK] Installed $Label ($Id).")
+        } elseif ($wgCode -eq -1978335189) {
+            Write-Host "  [SKIP] $Label is already installed and up to date." -ForegroundColor DarkGray
+            [void]$Summary.Add("[SKIP] $Label already installed (up to date).")
+        } elseif ($wgCode -eq -1978335107) {
+            Write-Host "  [RETRY] Retrying $Label with --scope machine..." -ForegroundColor Yellow
+            winget install --id $Id -e --scope machine --accept-source-agreements --accept-package-agreements
+            $wgCode = $LASTEXITCODE
+            if ($wgCode -eq 0) {
+                Refresh-SessionPath
+                [void]$Summary.Add("[OK] Installed $Label ($Id) [machine scope].")
+            } elseif ($wgCode -eq -1978335189) {
+                Write-Host "  [SKIP] $Label is already installed and up to date." -ForegroundColor DarkGray
+                [void]$Summary.Add("[SKIP] $Label already installed (up to date).")
+            } elseif ($wgCode -eq -1978335107) {
+                [void]$Summary.Add("[INFO] $Label is user-scoped; run 'winget install --id $Id -e' in a non-admin terminal.")
+            } else {
+                Write-Warning "Failed to install $Label ($Id) (exit code $wgCode)."
+                [void]$Summary.Add("[WARN] Failed to install $Label ($Id) (exit code $wgCode).")
+            }
         } else {
-            Write-Warning "Failed to install $Label ($Id) (exit code $LASTEXITCODE)."
-            [void]$Summary.Add("[WARN] Failed to install $Label ($Id) (exit code $LASTEXITCODE).")
+            Write-Warning "Failed to install $Label ($Id) (exit code $wgCode)."
+            [void]$Summary.Add("[WARN] Failed to install $Label ($Id) (exit code $wgCode).")
         }
-    } else {
-        Write-Warning "Failed to install $Label ($Id) (exit code $LASTEXITCODE)."
-        [void]$Summary.Add("[WARN] Failed to install $Label ($Id) (exit code $LASTEXITCODE).")
+    } finally {
+        $ErrorActionPreference = $prev
     }
 }
 
 function Install-ZapFast {
     param([System.Collections.ArrayList]$Summary)
-    $localDir = Join-Path $env:LOCALAPPDATA 'Programs\ZapFast'
-    $cmd = Get-Command zapfast.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ((Test-Path -LiteralPath $localDir) -or ($null -ne $cmd)) {
+    if (Test-ZapFastInstalled) {
         Write-Host "  [SKIP] ZapFast is already installed." -ForegroundColor DarkGray
         [void]$Summary.Add("[SKIP] ZapFast already installed.")
         return
@@ -920,20 +998,7 @@ function Install-FlowLauncherPlugins {
     $dstPluginsRoot = Join-Path $FlowDstDir 'Plugins'
     Ensure-Dir -Path $dstPluginsRoot
 
-    $installedIds = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($pDir in (Get-ChildItem -LiteralPath $dstPluginsRoot -Directory -ErrorAction SilentlyContinue)) {
-        $metaPath = Join-Path $pDir.FullName 'plugin.json'
-        if (Test-Path -LiteralPath $metaPath) {
-            try {
-                $meta = (Read-Utf8Text -Path $metaPath) | ConvertFrom-Json
-                if (-not [string]::IsNullOrWhiteSpace($meta.ID)) {
-                    [void]$installedIds.Add([string]$meta.ID)
-                }
-            } catch { }
-        }
-    }
-
-    $missing = @($pluginList | Where-Object { -not $installedIds.Contains([string]$_.ID) })
+    $missing = @(Get-MissingFlowLauncherPlugins -PluginsManifestPath $PluginsManifestPath -FlowDstDir $FlowDstDir)
     if ($missing.Count -eq 0) {
         Write-Host "  [SKIP] All Flow Launcher plugins already installed." -ForegroundColor DarkGray
         [void]$Summary.Add("[SKIP] All $($pluginList.Count) Flow Launcher plugins already installed.")
@@ -992,40 +1057,47 @@ function Install-FlowLauncherPlugins {
 function Install-SpicetifyCli {
     param([System.Collections.ArrayList]$Summary)
     $marketplaceDir = Join-Path $AppData 'spicetify\CustomApps\marketplace'
+    if (Test-IsAdmin) {
+        Write-Host "  [SKIP] Spicetify CLI/Marketplace install skipped while running as Administrator (run in a normal terminal)." -ForegroundColor Yellow
+        [void]$Summary.Add("[WARN] Spicetify CLI/Marketplace install skipped (running as Administrator).")
+        return
+    }
     if ($null -ne (Find-SpicetifyExe)) {
         Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
         [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
         if (-not (Test-Path -LiteralPath $marketplaceDir)) {
             Write-Host "  [INSTALL] Installing Spicetify Marketplace..." -ForegroundColor Cyan
+            $origPref = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
             try {
-                $origPref = $ErrorActionPreference
-                $ErrorActionPreference = 'Continue'
                 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
                 Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.ps1' | Invoke-Expression
-                $ErrorActionPreference = $origPref
                 [void]$Summary.Add("[OK] Installed Spicetify Marketplace.")
             } catch {
                 Write-Warning "Spicetify Marketplace installation encountered an error: $($_.Exception.Message)"
                 [void]$Summary.Add("[WARN] Spicetify Marketplace install error: $($_.Exception.Message)")
+            } finally {
+                $ErrorActionPreference = $origPref
             }
         }
         return
     }
     Write-Host "  [INSTALL] Installing Spicetify CLI and Marketplace..." -ForegroundColor Cyan
+    $origPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
-        $origPref = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/cli/main/install.ps1' | Invoke-Expression
         Refresh-SessionPath
         if (-not (Test-Path -LiteralPath $marketplaceDir)) {
             Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.ps1' | Invoke-Expression
         }
-        $ErrorActionPreference = $origPref
         [void]$Summary.Add("[OK] Installed Spicetify CLI and Marketplace.")
     } catch {
         Write-Warning "Spicetify installation encountered an error: $($_.Exception.Message)"
         [void]$Summary.Add("[WARN] Spicetify install error: $($_.Exception.Message)")
+    } finally {
+        $ErrorActionPreference = $origPref
     }
 }
 
@@ -1419,8 +1491,18 @@ try {
         $prev = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            & $cfg.everythingExe -install-service | Out-Null
-            if ($LASTEXITCODE -eq 0) {
+            $evSvcPre = Get-Service -Name 'Everything' -ErrorAction SilentlyContinue
+            $installCode = 0
+            if ($null -eq $evSvcPre) {
+                & $cfg.everythingExe -install-service | Out-Null
+                $installCode = $LASTEXITCODE
+            }
+            $evSvcPost = Get-Service -Name 'Everything' -ErrorAction SilentlyContinue
+            if ($null -ne $evSvcPost -and $evSvcPost.Status -ne 'Running') {
+                Start-Service -Name 'Everything' -ErrorAction SilentlyContinue
+                $evSvcPost = Get-Service -Name 'Everything' -ErrorAction SilentlyContinue
+            }
+            if (($null -ne $evSvcPost -and $evSvcPost.Status -eq 'Running') -or ($null -eq $evSvcPre -and $installCode -eq 0)) {
                 $res.everythingServiceOk = $true
             }
             & $cfg.everythingExe -install-run-on-system-startup | Out-Null
@@ -1508,7 +1590,8 @@ function Write-TuiLine {
     param(
         [string]$Text = '',
         [string]$ForegroundColor = 'Gray',
-        [int]$Width = 76
+        [int]$Width = 76,
+        [switch]$NoNewline
     )
     $out = $Text
     if ($out.Length -gt $Width) {
@@ -1516,7 +1599,7 @@ function Write-TuiLine {
     } elseif ($out.Length -lt $Width) {
         $out = $out.PadRight($Width)
     }
-    Write-Host $out -ForegroundColor $ForegroundColor
+    Write-Host $out -ForegroundColor $ForegroundColor -NoNewline:$NoNewline
 }
 
 function Test-ComponentInstalledQuick {
@@ -1573,7 +1656,7 @@ function Test-ComponentInstalledQuick {
             return 'new'
         }
         'antigravity' {
-            if ((Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity\Antigravity.exe')) -or (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe')) -or ($null -ne (Get-Command agy -ErrorAction SilentlyContinue))) { return 'installed' }
+            if (Test-AntigravityInstalled) { return 'installed' }
             return 'new'
         }
         'argus' {
@@ -1581,7 +1664,7 @@ function Test-ComponentInstalledQuick {
             return 'new'
         }
         'zapfast' {
-            if ((Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\ZapFast\zapfast.exe')) -or ($null -ne (Get-Command zapfast.exe -ErrorAction SilentlyContinue))) { return 'installed' }
+            if (Test-ZapFastInstalled) { return 'installed' }
             return 'new'
         }
         'taskbar' {
@@ -1610,9 +1693,13 @@ function Get-ComponentDependencyHint {
             }
         }
         'yasb' {
-            $hasAgyLocal = (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe')) -or ($null -ne (Get-Command agy -ErrorAction SilentlyContinue))
-            if (-not $isSel['antigravity'] -and -not $hasAgyLocal) {
+            if (-not $isSel['antigravity'] -and -not (Test-AntigravityInstalled)) {
                 return 'Note: Antigravity is OFF -- YASB will hide the agy_usage widget cleanly.'
+            }
+        }
+        'spicetify' {
+            if (Test-IsAdmin) {
+                return 'Note: Admin terminal -- Spicetify install/apply deferred to non-Admin.'
             }
         }
         'flow-launcher' {
@@ -1784,7 +1871,7 @@ function Write-InteractiveChecklistMd {
     [void]$lines.Add('- **Windows 11 Taskbar Widgets stayed ON:** Windows UCPD blocks scripts from flipping `TaskbarDa`. Toggle **Widgets** off manually in **Settings -> Personalization -> Taskbar**.')
     [void]$lines.Add('- **Missing icons/boxes in Terminal:** Restart Windows Terminal once after installing JetBrainsMono Nerd Font so the font cache refreshes.')
     if (-not $NoBackup -and -not [string]::IsNullOrWhiteSpace($BackupRoot)) {
-        [void]$lines.Add("- **Undo / Restore previous configs:** Your backups from this run are saved at ``$BackupRoot``.")
+        [void]$lines.Add("- **Undo / Restore previous configs:** Run ``restore-dots`` (or ``.\install.ps1 -Rollback``) to restore backups saved at ``$BackupRoot``.")
     }
     [void]$lines.Add('')
     [void]$lines.Add('Full reference guide: https://github.com/TRXSH04/dotfiles/blob/main/SETUP.md')
@@ -1875,6 +1962,10 @@ function Render-InteractiveMenuFrame {
         }
         $tagPart = if ([string]::IsNullOrWhiteSpace($item.Tag)) { '' } else { " $($item.Tag)" }
         $leftText = ("  {0} [{1}] {2}. {3}{4}" -f $ptr, $mark, $numStr, $item.Name, $tagPart)
+        $maxLeft = $BoxWidth - $badge.Length - 3
+        if ($maxLeft -ge 10 -and $leftText.Length -gt $maxLeft) {
+            $leftText = $leftText.Substring(0, $maxLeft - 3) + '...'
+        }
         $gap = $BoxWidth - $leftText.Length - $badge.Length - 2
         if ($gap -lt 1) { $gap = 1 }
         $rowLine = $leftText + (' ' * $gap) + $badge
@@ -1989,7 +2080,7 @@ function Render-InteractiveMenuFrame {
     }
     $toastColor = if ($StatusMsg -match 'Select at least') { 'Red' } else { 'Magenta' }
     Write-TuiLine -Text $toastLine -ForegroundColor $toastColor -Width $BoxWidth
-    Write-TuiLine -Text '  [Up/Dn] Move  [Space] Toggle  [1-4/p] Presets  [d] DL  [a/n] All  [Enter] Go  [q]' -ForegroundColor DarkGray -Width $BoxWidth
+    Write-TuiLine -Text '  [Up/Dn] Move [Space] Toggle [1-4/p] Preset [d] DL [a/n] All [Enter] [q]' -ForegroundColor DarkGray -Width $BoxWidth -NoNewline
 }
 
 function Show-FallbackMenu {
@@ -2107,7 +2198,7 @@ function Show-InteractiveMenu {
     try {
         $winW = [Console]::WindowWidth
         if ($winW -gt 0 -and $winW -lt 78) {
-            $boxW = [Math]::Max(58, $winW - 2)
+            $boxW = [Math]::Max(40, $winW - 2)
         }
         $winH = [Console]::WindowHeight
         if ($winH -gt 0 -and $winH -lt 36) {
@@ -2250,11 +2341,6 @@ function Write-DoctorLine {
 }
 
 function Invoke-DotfilesDoctor {
-    $okCount = 0
-    $warnCount = 0
-    $missCount = 0
-    $optCount = 0
-
     $record = {
         param([string]$St, [string]$Lbl, [string]$Det, [string]$Hnt = '')
         Write-DoctorLine -Status $St -Label $Lbl -Detail $Det -Hint $Hnt
@@ -2351,8 +2437,11 @@ function Invoke-DotfilesDoctor {
 
     $evExe = Find-EverythingExe
     $evSvc = Get-Service -Name 'Everything' -ErrorAction SilentlyContinue
-    if ($evExe -and $evSvc -and $evSvc.Status -eq 'Running') {
-        & $record 'OK' 'Everything' 'installed, Everything Service running' ''
+    $evCfg = Test-Path -LiteralPath (Join-Path $AppData 'Everything\Everything.ini')
+    if ($evExe -and $evSvc -and $evSvc.Status -eq 'Running' -and $evCfg) {
+        & $record 'OK' 'Everything' 'installed, service running, config present' ''
+    } elseif ($evExe -and $evSvc -and $evSvc.Status -eq 'Running') {
+        & $record 'WARN' 'Everything' 'installed, service running, Everything.ini missing' 'Run: .\install.ps1 -Only everything -SkipApps'
     } elseif ($evExe -and $evSvc) {
         & $record 'WARN' 'Everything' "installed, service is $($evSvc.Status)" 'Open Everything Options -> enable Everything Service'
     } elseif ($evExe) {
@@ -2363,18 +2452,32 @@ function Invoke-DotfilesDoctor {
 
     $whExe = Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Windhawk\windhawk.exe')
     $whSvc = Get-Service -Name 'Windhawk' -ErrorAction SilentlyContinue
-    $expectedMods = @(
-        'explorer-details-better-file-sizes',
-        'overhaulded-alt-tab',
-        'taskbar-autohide-instant-show',
-        'taskbar-tray-system-icon-tweaks',
-        'taskbar-volume-control',
-        'windows-11-file-explorer-styler',
-        'windows-11-notification-center-styler',
-        'windows-11-settings-styler',
-        'windows-11-start-menu-styler',
-        'windows-11-taskbar-styler'
-    )
+    $expectedMods = @()
+    if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) {
+        $modsJsonDocPath = Join-Path $PSScriptRoot 'windhawk\mods.json'
+        if (Test-Path -LiteralPath $modsJsonDocPath) {
+            try {
+                $docMods = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $modsJsonDocPath))
+                $expectedMods = @($docMods | ForEach-Object { [string]$_.id } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            } catch {
+                $expectedMods = @()
+            }
+        }
+    }
+    if ($expectedMods.Count -eq 0) {
+        $expectedMods = @(
+            'explorer-details-better-file-sizes',
+            'overhaulded-alt-tab',
+            'taskbar-autohide-instant-show',
+            'taskbar-tray-system-icon-tweaks',
+            'taskbar-volume-control',
+            'windows-11-file-explorer-styler',
+            'windows-11-notification-center-styler',
+            'windows-11-settings-styler',
+            'windows-11-start-menu-styler',
+            'windows-11-taskbar-styler'
+        )
+    }
     $compiledMods = 0
     try {
         $hklm64 = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
@@ -2447,7 +2550,8 @@ function Invoke-DotfilesDoctor {
 
     $hasEza = $null -ne (Get-Command eza.exe -ErrorAction SilentlyContinue)
     $hasFzf = $null -ne (Get-Command fzf.exe -ErrorAction SilentlyContinue)
-    $hasPsFzf = $null -ne (Get-Module -ListAvailable -Name PSFzf -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $ps7PsFzfDir = Join-Path $UserProfile 'Documents\PowerShell\Modules\PSFzf'
+    $hasPsFzf = (Test-Path -LiteralPath $ps7PsFzfDir) -or ($null -ne (Get-Module -ListAvailable -Name PSFzf -ErrorAction SilentlyContinue | Select-Object -First 1))
     if ($hasEza -and $hasFzf -and $hasPsFzf) {
         & $record 'OK' 'CLI Helpers' 'eza, fzf, PSFzf ready' ''
     } else {
@@ -2456,6 +2560,12 @@ function Invoke-DotfilesDoctor {
         if (-not $hasFzf) { $missCli += 'fzf' }
         if (-not $hasPsFzf) { $missCli += 'PSFzf' }
         & $record 'WARN' 'CLI Helpers' "missing: $($missCli -join ', ')" 'Run: .\install.ps1 -Only powershell'
+    }
+
+    if (Test-JetBrainsNerdFontInstalled) {
+        & $record 'OK' 'Nerd Font' 'JetBrainsMono Nerd Font installed' ''
+    } else {
+        & $record 'WARN' 'Nerd Font' 'JetBrainsMono Nerd Font missing' 'Run: .\install.ps1 -Only windows-terminal'
     }
 
     $wtExe = $null -ne (Get-Command wt.exe -ErrorAction SilentlyContinue)
@@ -2481,8 +2591,10 @@ function Invoke-DotfilesDoctor {
         & $record 'MISS' 'Fastfetch' 'not installed' 'Run: .\install.ps1 -Only fastfetch'
     }
 
-    $btopCmd = $null -ne (Get-Command btop.exe -ErrorAction SilentlyContinue)
     $btopDir = Find-BtopConfigDir
+    $btopCmd = ($null -ne (Get-Command btop.exe -ErrorAction SilentlyContinue)) -or
+        ($null -ne (Get-Command btop4win.exe -ErrorAction SilentlyContinue)) -or
+        (($null -ne $btopDir) -and (Test-Path -LiteralPath (Join-Path $btopDir 'btop4win.exe')))
     $btopCfg = ($null -ne $btopDir) -and (Test-Path -LiteralPath (Join-Path $btopDir 'btop.conf'))
     if ($btopCmd -and $btopCfg) {
         & $record 'OK' 'btop' 'installed, btop.conf present' ''
@@ -2524,8 +2636,7 @@ function Invoke-DotfilesDoctor {
         & $record 'OPT' 'Zen Browser' 'not installed (optional)' ''
     }
 
-    $hasAgy = (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity\Antigravity.exe')) -or (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe')) -or ($null -ne (Get-Command agy -ErrorAction SilentlyContinue))
-    if ($hasAgy) {
+    if (Test-AntigravityInstalled) {
         & $record 'OK' 'Antigravity' 'installed' ''
     } else {
         & $record 'OPT' 'Antigravity' 'not installed (optional)' ''
@@ -2538,8 +2649,7 @@ function Invoke-DotfilesDoctor {
         & $record 'OPT' 'Argus' 'not installed (optional)' ''
     }
 
-    $hasZap = (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\ZapFast\zapfast.exe')) -or ($null -ne (Get-Command zapfast.exe -ErrorAction SilentlyContinue))
-    if ($hasZap) {
+    if (Test-ZapFastInstalled) {
         & $record 'OK' 'ZapFast' 'installed' ''
     } else {
         & $record 'OPT' 'ZapFast' 'not installed (optional)' ''
@@ -2639,7 +2749,56 @@ function Invoke-DotfilesRollback {
     $restoredCount = 0
     $failedCount = 0
     $restartExplorer = $false
+    $restartEverything = $false
+    $everythingExeForRestart = $null
+    $restartFlow = $false
+    $flowExeForRestart = $null
+    $reloadGlaze = $false
+    $stoppedEverything = $false
+    $stoppedFlow = $false
     $handledRels = @{}
+
+    $prepareTarget = {
+        param([string]$RelLow)
+        if ($RelLow -eq 'everything\everything.ini' -and -not $stoppedEverything) {
+            $stoppedEverything = $true
+            $evExeStop = Find-EverythingExe
+            $curSid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+            $evProcs = @(Get-Process -Name 'Everything' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $curSid })
+            if ($evProcs.Count -gt 0) {
+                Write-Host "  [INFO] Stopping Everything before restoring Everything.ini..." -ForegroundColor DarkGray
+                if ($null -ne $evExeStop) {
+                    $prevEv = $ErrorActionPreference
+                    $ErrorActionPreference = 'Continue'
+                    try {
+                        & $evExeStop -exit | Out-Null
+                    } finally {
+                        $ErrorActionPreference = $prevEv
+                    }
+                    Start-Sleep -Milliseconds 800
+                }
+                $evProcs = @(Get-Process -Name 'Everything' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $curSid })
+                if ($evProcs.Count -gt 0) {
+                    $evProcs | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Start-Sleep -Milliseconds 300
+                }
+                $restartEverything = $true
+                $everythingExeForRestart = $evExeStop
+            }
+        } elseif ($RelLow -like 'flow-launcher\*' -and -not $stoppedFlow) {
+            $stoppedFlow = $true
+            $flProcs = @(Get-Process -Name 'Flow.Launcher' -ErrorAction SilentlyContinue)
+            if ($flProcs.Count -gt 0) {
+                try { $flowExeForRestart = $flProcs[0].Path } catch { $flowExeForRestart = $null }
+                Write-Host "  [INFO] Stopping Flow Launcher before restoring configs..." -ForegroundColor DarkGray
+                $flProcs | Stop-Process -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 500
+                $restartFlow = $true
+            }
+        } elseif ($RelLow -eq 'glazewm\config.yaml') {
+            $reloadGlaze = $true
+        }
+    }
 
     # 1. Restore items recorded in manifest.json (exact paths)
     $manifestPath = Join-Path $chosen.FullName 'manifest.json'
@@ -2648,21 +2807,22 @@ function Invoke-DotfilesRollback {
         foreach ($ent in $entries) {
             if ($null -eq $ent -or [string]::IsNullOrWhiteSpace([string]$ent.RelativeName) -or [string]::IsNullOrWhiteSpace([string]$ent.TargetPath)) { continue }
             $rel = ([string]$ent.RelativeName).Replace('/', '\')
-            $handledRels[$rel.ToLowerInvariant()] = $true
+            $relLow = $rel.ToLowerInvariant()
+            $handledRels[$relLow] = $true
             $srcItem = Join-Path $chosen.FullName $rel
             $dstItem = [string]$ent.TargetPath
             if (-not (Test-Path -LiteralPath $srcItem)) { continue }
             try {
+                . $prepareTarget -RelLow $relLow
                 if ([bool]$ent.IsDir -or (Test-Path -LiteralPath $srcItem -PathType Container)) {
-                    Ensure-Dir -Path $dstItem
-                    Copy-Item -Path (Join-Path $srcItem '*') -Destination $dstItem -Recurse -Force -ErrorAction Stop
+                    Copy-DirContentsSafe -SourceDir $srcItem -DestinationDir $dstItem
                 } else {
                     Ensure-Dir -Path (Split-Path -Path $dstItem -Parent)
                     Copy-Item -LiteralPath $srcItem -Destination $dstItem -Force -ErrorAction Stop
                 }
                 Write-Host "  [OK] $rel -> $dstItem" -ForegroundColor Green
                 $restoredCount++
-                if ($rel -like 'taskbar\*') { $restartExplorer = $true }
+                if ($relLow -like 'taskbar\*') { $restartExplorer = $true }
             } catch {
                 Write-Warning "Failed to restore $rel : $($_.Exception.Message)"
                 $failedCount++
@@ -2676,8 +2836,7 @@ function Invoke-DotfilesRollback {
         $dstTb = Get-LegacyBackupTarget -RelativeName 'taskbar\UserPinnedTaskBar'
         if ($dstTb) {
             try {
-                Ensure-Dir -Path $dstTb
-                Copy-Item -Path (Join-Path $taskbarDir '*') -Destination $dstTb -Recurse -Force -ErrorAction Stop
+                Copy-DirContentsSafe -SourceDir $taskbarDir -DestinationDir $dstTb
                 Write-Host "  [OK] taskbar\UserPinnedTaskBar -> $dstTb" -ForegroundColor Green
                 $restoredCount++
                 $restartExplorer = $true
@@ -2692,7 +2851,7 @@ function Invoke-DotfilesRollback {
     foreach ($f in $allFiles) {
         $rel = $f.FullName.Substring($chosen.FullName.Length).TrimStart('\')
         $relLow = $rel.ToLowerInvariant()
-        if ($relLow -eq 'manifest.json' -or $relLow -eq 'taskbar\taskband.reg' -or $relLow -eq 'ui-tweaks\backup.json') { continue }
+        if ($relLow -eq 'manifest.json' -or $relLow -eq 'taskbar\taskband.reg' -or $relLow -eq 'taskbar\advanced-backup.json' -or $relLow -eq 'ui-tweaks\backup.json') { continue }
         if ($relLow -like 'taskbar\userpinnedtaskbar\*') { continue }
         if ($handledRels.ContainsKey($relLow)) { continue }
         $skipHandledDir = $false
@@ -2707,6 +2866,7 @@ function Invoke-DotfilesRollback {
             continue
         }
         try {
+            . $prepareTarget -RelLow $relLow
             Ensure-Dir -Path (Split-Path -Path $dstPath -Parent)
             Copy-Item -LiteralPath $f.FullName -Destination $dstPath -Force -ErrorAction Stop
             Write-Host "  [OK] $rel -> $dstPath" -ForegroundColor Green
@@ -2742,11 +2902,12 @@ function Invoke-DotfilesRollback {
         }
     }
 
-    # 4. Restore Windows UI Tweaks registry snapshot if backed up
-    $uiSnapPath = Join-Path $chosen.FullName 'ui-tweaks\backup.json'
-    if (Test-Path -LiteralPath $uiSnapPath) {
+    # 4. Restore taskbar advanced toggles & Windows UI Tweaks registry snapshots
+    foreach ($snapRel in @('taskbar\advanced-backup.json', 'ui-tweaks\backup.json')) {
+        $snapPath = Join-Path $chosen.FullName $snapRel
+        if (-not (Test-Path -LiteralPath $snapPath)) { continue }
         try {
-            $snaps = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $uiSnapPath))
+            $snaps = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $snapPath))
             foreach ($s in $snaps) {
                 if ($null -eq $s -or [string]::IsNullOrWhiteSpace([string]$s.Path) -or [string]::IsNullOrWhiteSpace([string]$s.Name)) { continue }
                 try {
@@ -2758,17 +2919,59 @@ function Invoke-DotfilesRollback {
                     } elseif (Test-Path -LiteralPath ([string]$s.Path)) {
                         Remove-ItemProperty -Path ([string]$s.Path) -Name ([string]$s.Name) -ErrorAction SilentlyContinue
                     }
-                    Write-Host "  [OK] UI tweak restored: $($s.Name)" -ForegroundColor Green
+                    Write-Host "  [OK] Registry value restored: $($s.Name)" -ForegroundColor Green
                     $restoredCount++
                     $restartExplorer = $true
                 } catch {
-                    Write-Warning "Could not restore UI tweak $($s.Name): $($_.Exception.Message)"
+                    Write-Warning "Could not restore registry value $($s.Name): $($_.Exception.Message)"
                     $failedCount++
                 }
             }
         } catch {
-            Write-Warning "Could not read ui-tweaks\backup.json: $($_.Exception.Message)"
+            Write-Warning "Could not read $snapRel : $($_.Exception.Message)"
             $failedCount++
+        }
+    }
+
+    if ($restartEverything) {
+        if ($null -eq $everythingExeForRestart -or -not (Test-Path -LiteralPath $everythingExeForRestart)) {
+            $everythingExeForRestart = Find-EverythingExe
+        }
+        if ($null -ne $everythingExeForRestart -and (Test-Path -LiteralPath $everythingExeForRestart)) {
+            Start-Process -FilePath $everythingExeForRestart -ArgumentList '-startup' | Out-Null
+            Write-Host "  [INFO] Restarted Everything in background (-startup)." -ForegroundColor DarkGray
+        }
+    }
+
+    if ($restartFlow) {
+        if ($null -eq $flowExeForRestart -or -not (Test-Path -LiteralPath $flowExeForRestart)) {
+            $flowExeForRestart = Find-FlowLauncherExe
+        }
+        if ($null -ne $flowExeForRestart -and (Test-Path -LiteralPath $flowExeForRestart)) {
+            Start-Process -FilePath $flowExeForRestart | Out-Null
+            Write-Host "  [INFO] Restarted Flow Launcher." -ForegroundColor DarkGray
+        }
+    }
+
+    if ($reloadGlaze) {
+        $curSid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        $gwRunProcs = @(Get-Process -Name 'glazewm' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $curSid })
+        if ($gwRunProcs.Count -gt 0) {
+            $gwReloadExe = Join-Path $env:ProgramFiles 'glzr.io\GlazeWM\glazewm.exe'
+            if (-not (Test-Path -LiteralPath $gwReloadExe)) {
+                $gwCmd = Get-Command glazewm.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($null -ne $gwCmd) { $gwReloadExe = $gwCmd.Source }
+            }
+            if ($null -ne $gwReloadExe -and (Test-Path -LiteralPath $gwReloadExe)) {
+                $prevGw = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                try {
+                    & $gwReloadExe command wm-reload-config 2>$null | Out-Null
+                    Write-Host "  [INFO] Reloaded GlazeWM config." -ForegroundColor DarkGray
+                } catch { } finally {
+                    $ErrorActionPreference = $prevGw
+                }
+            }
         }
     }
 
@@ -3221,12 +3424,18 @@ try {
             }
             $gwProcs = @(Get-Process -Name 'glazewm' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq [System.Diagnostics.Process]::GetCurrentProcess().SessionId })
             if ($gwProcs.Count -gt 0) {
+                $gwReloadExe = $null
                 $gwExe = Get-Command glazewm.exe -ErrorAction SilentlyContinue | Select-Object -First 1
                 if ($null -ne $gwExe) {
+                    $gwReloadExe = $gwExe.Source
+                } elseif (Test-Path -LiteralPath $gwStartupExe) {
+                    $gwReloadExe = $gwStartupExe
+                }
+                if ($null -ne $gwReloadExe) {
                     $prev = $ErrorActionPreference
                     $ErrorActionPreference = 'Continue'
                     try {
-                        & $gwExe.Source command wm-reload-config 2>$null | Out-Null
+                        & $gwReloadExe command wm-reload-config 2>$null | Out-Null
                     } catch { } finally {
                         $ErrorActionPreference = $prev
                     }
@@ -3248,7 +3457,7 @@ try {
         $yasbDstDir = Join-Path $UserProfile '.config\yasb'
         if (Test-Path -LiteralPath $yasbSrcDir) {
             Ensure-Dir -Path $yasbDstDir
-            $hasAgy = ($selectedKeys -contains 'antigravity') -or (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe')) -or ($null -ne (Get-Command agy -ErrorAction SilentlyContinue))
+            $hasAgy = ($selectedKeys -contains 'antigravity') -or (Test-AntigravityInstalled)
 
             foreach ($f in @('config.yaml', 'styles.css')) {
                 $sf = Join-Path $yasbSrcDir $f
@@ -3362,31 +3571,33 @@ try {
                 } catch {
                     $evSvcCheckFailed = $true
                 }
-                if ($null -eq $evSvc -and -not $evSvcCheckFailed) {
+                $evSvcNeedsPriv = ($null -eq $evSvc) -or ($evSvc.Status -ne 'Running') -or $evSvcCheckFailed
+                if ($evSvcNeedsPriv) {
                     if ($isAdmin) {
                         $prev = $ErrorActionPreference
                         $ErrorActionPreference = 'Continue'
                         try {
-                            & $evExe -install-service | Out-Null
-                            if ($LASTEXITCODE -eq 0) {
-                                [void]$summary.Add("[OK] Installed Everything Service for instant NTFS indexing.")
+                            $evInstallCode = 0
+                            if ($null -eq $evSvc -and -not $evSvcCheckFailed) {
+                                & $evExe -install-service | Out-Null
+                                $evInstallCode = $LASTEXITCODE
+                            }
+                            $evSvcNow = Get-Service -Name 'Everything' -ErrorAction SilentlyContinue
+                            if ($null -ne $evSvcNow -and $evSvcNow.Status -ne 'Running') {
+                                Start-Service -Name 'Everything' -ErrorAction SilentlyContinue
+                                $evSvcNow = Get-Service -Name 'Everything' -ErrorAction SilentlyContinue
+                            }
+                            if (($null -ne $evSvcNow -and $evSvcNow.Status -eq 'Running') -or ($null -eq $evSvc -and $evInstallCode -eq 0)) {
+                                [void]$summary.Add("[OK] Everything Service installed and running for instant NTFS indexing.")
                             } else {
-                                [void]$summary.Add("[WARN] Everything Service install exited with code $LASTEXITCODE.")
+                                [void]$summary.Add("[WARN] Everything Service could not be started (exit code $evInstallCode).")
                                 Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'Open Everything -> Tools -> Options -> General -> check Everything Service -> OK.'
                             }
                         } finally {
                             $ErrorActionPreference = $prev
                         }
-                    } elseif ($selectedKeys -contains 'windhawk') {
-                        $deferredEverythingExe = $evExe
                     } else {
-                        Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'Open Everything -> Tools -> Options -> General -> check Everything Service -> OK (avoids UAC prompts).'
-                    }
-                } elseif ($evSvcCheckFailed -and -not $isAdmin) {
-                    if ($selectedKeys -contains 'windhawk') {
                         $deferredEverythingExe = $evExe
-                    } else {
-                        Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'Open Everything -> Tools -> Options -> General -> check Everything Service -> OK (avoids UAC prompts).'
                     }
                 }
 
@@ -3402,7 +3613,7 @@ try {
                             $ErrorActionPreference = $prev
                         }
                     } else {
-                        Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Everything' -Value ('"' + $evExe + '" -startup')
+                        Register-RunStartup -Name 'Everything' -Command ('"' + $evExe + '" -startup') | Out-Null
                     }
                 }
 
@@ -3544,7 +3755,7 @@ try {
                 if ($doInstallApps) {
                     $remainingPlugins = @(Install-FlowLauncherPlugins -PluginsManifestPath $pluginsManifestPath -FlowDstDir $flowDstDir -Summary $summary)
                 } else {
-                    $remainingPlugins = @(ConvertFrom-JsonArray -JsonText (Read-Utf8Text -Path $pluginsManifestPath))
+                    $remainingPlugins = @(Get-MissingFlowLauncherPlugins -PluginsManifestPath $pluginsManifestPath -FlowDstDir $flowDstDir)
                 }
                 if ($remainingPlugins.Count -gt 0) {
                     Write-Host "  [INFO] Third-party Flow Launcher plugins to install via 'pm install <Name>':" -ForegroundColor Yellow
@@ -3649,6 +3860,24 @@ try {
         }
     }
 
+    # 5b. Standalone Everything Service UAC elevation (when Windhawk wasn't selected)
+    if (-not [string]::IsNullOrWhiteSpace($deferredEverythingExe)) {
+        $evToStartLater = $deferredEverythingExe
+        $evPrivRes = Invoke-PrivilegedSetup -EverythingExe $evToStartLater -IsAdmin $isAdmin
+        if ($evPrivRes.everythingServiceOk) {
+            [void]$summary.Add("[OK] Everything Service installed and running for instant NTFS indexing.")
+        } elseif ($evPrivRes.uacDeclined) {
+            Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'UAC was declined. Open Everything -> Tools -> Options -> General -> check Everything Service -> OK.'
+        } else {
+            Add-NextStep -List $nextSteps -Title 'Enable Everything Service' -Detail 'Open Everything -> Tools -> Options -> General -> check Everything Service -> OK.'
+        }
+        $deferredEverythingExe = ''
+        if (Test-Path -LiteralPath $evToStartLater) {
+            Start-Process -FilePath $evToStartLater -ArgumentList '-startup' | Out-Null
+            Write-Host "  [INFO] Started Everything in background (-startup)." -ForegroundColor DarkGray
+        }
+    }
+
     # 6. Spicetify
     if ($selectedKeys -contains 'spicetify') {
         $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
@@ -3715,18 +3944,22 @@ try {
             $spCmdLabel = "spicetify $($spArgs -join ' ')"
             $spicetifyApplied = $false
             if ($null -ne $spicetifyExe) {
-                if (-not (Test-Path -LiteralPath $spotifyPrefs)) {
+                if ($isAdmin) {
+                    Write-Host "  [INFO] Skipping '$spCmdLabel' while running as Administrator (Spicetify blocks admin execution to avoid breaking Spotify permissions)." -ForegroundColor Yellow
+                    [void]$summary.Add("[WARN] Skipped '$spCmdLabel' because PowerShell is running as Administrator.")
+                    Add-NextStep -List $nextSteps -Title 'Run Spicetify in a normal (non-Admin) terminal' -Detail 'Spicetify blocks Admin mode to prevent breaking Spotify permissions. Open a regular PowerShell window and run:' -Command $spCmdLabel
+                } elseif (-not (Test-Path -LiteralPath $spotifyPrefs)) {
                     Add-NextStep -List $nextSteps -Title 'Apply Spicetify theme' -Detail 'Open the website version of Spotify, sign in once (creates prefs), then run:' -Command $spCmdLabel
                 } else {
                     $runApply = $All
                     if (-not $nonInteractive) {
                         $ans = Read-Host "  Run '$spCmdLabel' now? (y/N)"
-                        $runApply = ($ans.Trim().ToLowerInvariant() -eq 'y')
+                        $runApply = (-not [string]::IsNullOrWhiteSpace($ans)) -and ($ans.Trim().ToLowerInvariant() -eq 'y')
                     }
                     if ($runApply) {
+                        $prev = $ErrorActionPreference
+                        $ErrorActionPreference = 'Continue'
                         try {
-                            $prev = $ErrorActionPreference
-                            $ErrorActionPreference = 'Continue'
                             & $spicetifyExe @spArgs
                             $spCode = $LASTEXITCODE
                             if (($spCode -ne 0) -and ($spArgs.Count -eq 1) -and ($spArgs[0] -eq 'apply')) {
@@ -3736,7 +3969,6 @@ try {
                                 & $spicetifyExe @spArgs
                                 $spCode = $LASTEXITCODE
                             }
-                            $ErrorActionPreference = $prev
                             if ($spCode -eq 0) {
                                 $spicetifyApplied = $true
                                 [void]$summary.Add("[OK] Executed '$spCmdLabel'.")
@@ -3746,12 +3978,16 @@ try {
                         } catch {
                             Write-Warning "$spCmdLabel failed: $($_.Exception.Message)"
                             [void]$summary.Add("[WARN] '$spCmdLabel' failed: $($_.Exception.Message)")
+                        } finally {
+                            $ErrorActionPreference = $prev
                         }
                     }
                     if (-not $spicetifyApplied) {
                         Add-NextStep -List $nextSteps -Title 'Apply Spicetify theme' -Detail 'When ready (with Spotify signed in), run:' -Command $spCmdLabel
                     }
                 }
+            } elseif ($isAdmin) {
+                Add-NextStep -List $nextSteps -Title 'Install Spicetify in a normal (non-Admin) terminal' -Detail 'Spicetify CLI warns/aborts in Admin mode. Open a regular PowerShell window and run:' -Command 'iwr -useb https://raw.githubusercontent.com/spicetify/cli/main/install.ps1 | iex'
             } else {
                 Add-NextStep -List $nextSteps -Title 'Install & apply Spicetify' -Detail 'Install Spicetify CLI, sign into the website version of Spotify once, then run:' -Command $spCmdLabel
             }
@@ -4059,6 +4295,8 @@ try {
         }
     }
 
+    $needsExplorerRestart = $false
+
     # 16. Clean Taskbar (unpin all apps + hide Widgets/Chat/Task View)
     if ($selectedKeys -contains 'taskbar') {
         $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
@@ -4105,6 +4343,7 @@ try {
 
         $advPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
         $blockedToggles = New-Object System.Collections.Generic.List[string]
+        $tbAdvSnapshot = New-Object System.Collections.Generic.List[object]
         if (Test-Path -LiteralPath $advPath) {
             $advToggles = @(
                 @{ Name = 'TaskbarDa'; Label = 'Widgets' },
@@ -4112,30 +4351,47 @@ try {
                 @{ Name = 'ShowTaskViewButton'; Label = 'Task View' }
             )
             foreach ($item in $advToggles) {
+                $existed = $false
+                $origVal = $null
+                $origType = 'DWord'
                 try {
-                    $curVal = $null
-                    $currentProp = Get-ItemProperty -Path $advPath -Name $item.Name -ErrorAction SilentlyContinue
-                    if ($null -ne $currentProp) {
-                        $curVal = $currentProp.($item.Name)
+                    $regItem = Get-Item -LiteralPath $advPath -ErrorAction Stop
+                    if ($regItem.GetValueNames() -contains $item.Name) {
+                        $existed = $true
+                        $origVal = $regItem.GetValue($item.Name)
+                        $kind = $regItem.GetValueKind($item.Name)
+                        if ($null -ne $kind) { $origType = $kind.ToString() }
                     }
-                    if ($null -ne $curVal -and $curVal -eq 0) {
-                        continue
-                    }
+                } catch { }
+                if (-not $NoBackup) {
+                    [void]$tbAdvSnapshot.Add([PSCustomObject]@{
+                        Path    = $advPath
+                        Name    = $item.Name
+                        Existed = [bool]$existed
+                        Value   = $origVal
+                        Type    = $origType
+                    })
+                }
+                if ($existed -and ($origVal -eq 0)) {
+                    continue
+                }
+                try {
                     Set-ItemProperty -Path $advPath -Name $item.Name -Value 0 -Type DWord -ErrorAction Stop
                 } catch {
                     [void]$blockedToggles.Add("$($item.Name) ($($item.Label))")
                 }
             }
+            if (-not $NoBackup -and $tbAdvSnapshot.Count -gt 0) {
+                try {
+                    $tbAdvSnapPath = Join-Path $BackupRoot 'taskbar\advanced-backup.json'
+                    Write-Utf8NoBom -Path $tbAdvSnapPath -Content (ConvertTo-Json -InputObject @($tbAdvSnapshot.ToArray()) -Depth 5)
+                } catch { }
+            }
         }
 
-        Write-Host "  [INFO] Restarting Explorer to refresh taskbar..." -ForegroundColor DarkGray
-        Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 1200
-        if (@(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue).Count -eq 0) {
-            Start-Process -FilePath 'explorer.exe' | Out-Null
-        }
+        $needsExplorerRestart = $true
 
-        Write-Host "  [OK] Clean Taskbar -> unpinned taskbar apps & restarted Explorer" -ForegroundColor Green
+        Write-Host "  [OK] Clean Taskbar -> unpinned taskbar apps" -ForegroundColor Green
         if ($blockedToggles.Count -gt 0) {
             $blockedList = $blockedToggles -join ', '
             Write-Host "  [INFO] Windows protected $blockedList -- toggle off manually in Settings > Personalization > Taskbar." -ForegroundColor Yellow
@@ -4221,13 +4477,8 @@ try {
             } catch { }
         }
 
-        if ($uiChanged -gt 0 -and -not ($selectedKeys -contains 'taskbar')) {
-            Write-Host "  [INFO] Restarting Explorer to apply UI tweaks..." -ForegroundColor DarkGray
-            Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 1200
-            if (@(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue).Count -eq 0) {
-                Start-Process -FilePath 'explorer.exe' | Out-Null
-            }
+        if ($uiChanged -gt 0) {
+            $needsExplorerRestart = $true
         }
 
         if ($uiBlocked.Count -gt 0) {
@@ -4239,6 +4490,15 @@ try {
             Write-Host "  [OK] Windows UI Tweaks -> applied ($uiChanged updated; undo with 'restore-dots')" -ForegroundColor Green
             [void]$summary.Add("[OK] Applied Windows UI Tweaks (Dark Mode, file extensions, Snap Assist off, Bing search off).")
             [void]$componentResults.Add([PSCustomObject]@{ Key = 'ui-tweaks'; Name = 'Windows UI Tweaks'; Status = 'OK'; Detail = "Applied ($uiChanged updated; undo with ``restore-dots``)" })
+        }
+    }
+
+    if ($needsExplorerRestart) {
+        Write-Host "  [INFO] Restarting Explorer to apply taskbar/UI changes..." -ForegroundColor DarkGray
+        Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1200
+        if (@(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue).Count -eq 0) {
+            Start-Process -FilePath 'explorer.exe' | Out-Null
         }
     }
 

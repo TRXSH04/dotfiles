@@ -54,10 +54,10 @@ function Ensure-Dir {
 function Replace-UserPathsSlash {
     param([Parameter(Mandatory = $true)][string]$Content)
 
-    $pythonwPattern = '(?i)' + [regex]::Escape($UserProfileSlash) + '/AppData/Local/Python/bin/pythonw\.exe'
+    $pythonwPattern = '(?i)' + [regex]::Escape($UserProfileSlash) + '/AppData/Local/(?:Programs/)?Python/[^\r\n"''` ]*pythonw\.exe'
     $result = [regex]::Replace($Content, $pythonwPattern, '{{PYTHONW_PATH}}')
 
-    $genericPythonwPattern = '(?i)[A-Za-z]:/Users/[^/\s"''`]+/AppData/Local/Python/bin/pythonw\.exe'
+    $genericPythonwPattern = '(?i)[A-Za-z]:/Users/[^/\r\n"''`]+/AppData/Local/(?:Programs/)?Python/[^\r\n"''` ]*pythonw\.exe'
     $result = [regex]::Replace($result, $genericPythonwPattern, '{{PYTHONW_PATH}}')
 
     $profilePattern = '(?i)' + [regex]::Escape($UserProfileSlash)
@@ -163,16 +163,22 @@ function Find-ZenProfileDir {
         if ($null -ne $installDefault -and (Test-Path -LiteralPath $installDefault)) {
             return $installDefault
         }
-        if ($null -ne $defaultProfilePath -and (Test-Path -LiteralPath $defaultProfilePath)) {
+        if ($null -ne $defaultProfilePath -and (Test-Path -LiteralPath (Join-Path $defaultProfilePath 'prefs.js'))) {
             return $defaultProfilePath
         }
-        if ($null -ne $firstProfilePath -and (Test-Path -LiteralPath $firstProfilePath)) {
+        if ($null -ne $firstProfilePath -and (Test-Path -LiteralPath (Join-Path $firstProfilePath 'prefs.js'))) {
             return $firstProfilePath
         }
     }
 
     $profilesDir = Join-Path $zenRoot 'Profiles'
     if (Test-Path -LiteralPath $profilesDir) {
+        $withPrefs = @(Get-ChildItem -LiteralPath $profilesDir -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'prefs.js') } |
+            Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'prefs.js')).LastWriteTime } -Descending)
+        if ($withPrefs.Count -gt 0) {
+            return $withPrefs[0].FullName
+        }
         $fallback = Get-ChildItem -LiteralPath $profilesDir -Directory -Filter '*.Default*' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($null -ne $fallback) {
             return $fallback.FullName
@@ -370,6 +376,7 @@ if (Test-Path -LiteralPath $flowSrc) {
                     }
                     $rawJson = $expObj | ConvertTo-Json -Depth 20
                 }
+                $rawJson = Replace-UserPathsJson -Content $rawJson
                 Write-Utf8NoBom -Path (Join-Path $dstPluginDir $jf.Name) -Content $rawJson
             }
         }
@@ -695,9 +702,15 @@ if (Test-Path -LiteralPath $wpSrc) {
 
         if (-not $converted -and $null -ne $ffmpegCmd) {
             $scaleFilter = "scale='min($maxDim,iw)':'min($maxDim,ih)':force_original_aspect_ratio=decrease"
-            & $ffmpegCmd.Source -y -v error -i $src.FullName -frames:v 1 -vf $scaleFilter -q:v 3 $dstPath
-            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $dstPath) -and (Get-Item -LiteralPath $dstPath).Length -gt 0) {
-                $converted = $true
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                & $ffmpegCmd.Source -y -v error -i $src.FullName -frames:v 1 -vf $scaleFilter -q:v 3 $dstPath
+                if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $dstPath) -and (Get-Item -LiteralPath $dstPath).Length -gt 0) {
+                    $converted = $true
+                }
+            } finally {
+                $ErrorActionPreference = $prevEap
             }
         }
 
@@ -825,7 +838,9 @@ if ($null -ne $zenProfile -and (Test-Path -LiteralPath $zenProfile)) {
                 if (Test-Path -LiteralPath $modSrcDir) {
                     $modDstDir = Join-Path $modsDstRoot $modId
                     Ensure-Dir -Path $modDstDir
-                    Copy-Item -Path (Join-Path $modSrcDir '*') -Destination $modDstDir -Recurse -Force
+                    foreach ($entry in @(Get-ChildItem -LiteralPath $modSrcDir -Force -ErrorAction SilentlyContinue)) {
+                        Copy-Item -LiteralPath $entry.FullName -Destination $modDstDir -Recurse -Force
+                    }
                 }
             }
         }

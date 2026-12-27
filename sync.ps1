@@ -82,6 +82,44 @@ try {
         exit 0
     }
 
+    # Pre-commit privacy leak guard on changed/untracked non-binary files
+    $binExt = @('.png','.jpg','.jpeg','.webp','.gif','.ico','.bmp','.exe','.dll','.zip','.7z','.ttf','.otf','.woff','.woff2')
+    $leakTerms = New-Object System.Collections.Generic.List[string]
+    [void]$leakTerms.Add(('C:' + '\\Users'))
+    [void]$leakTerms.Add(('C:' + '/Users'))
+    $profileLeaf = Split-Path -Path $env:USERPROFILE.TrimEnd('\') -Leaf
+    if (-not [string]::IsNullOrWhiteSpace($profileLeaf) -and $profileLeaf.Length -ge 3) {
+        [void]$leakTerms.Add([regex]::Escape($profileLeaf))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:USERNAME) -and $env:USERNAME.Length -ge 3) {
+        [void]$leakTerms.Add([regex]::Escape($env:USERNAME))
+    }
+    $leakPattern = ($leakTerms.ToArray() -join '|')
+    $leaks = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $changes) {
+        if ($line.Length -lt 4) { continue }
+        $relPart = $line.Substring(3).Trim()
+        if ($relPart -match ' -> (.+)$') { $relPart = $Matches[1].Trim() }
+        $relPart = $relPart.Trim('"')
+        $relNorm = $relPart.Replace('\', '/')
+        if ($relNorm -eq '.github/workflows/verify.yml' -or $relNorm -eq 'sync.ps1') { continue }
+        $fullPath = Join-Path $RepoRoot ($relPart.Replace('/', '\'))
+        if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { continue }
+        $ext = [System.IO.Path]::GetExtension($fullPath).ToLowerInvariant()
+        if ($binExt -contains $ext) { continue }
+        $hits = Select-String -LiteralPath $fullPath -Pattern $leakPattern -CaseSensitive:$false -ErrorAction SilentlyContinue
+        foreach ($h in $hits) {
+            [void]$leaks.Add("${relNorm}:$($h.LineNumber): $($h.Line.Trim())")
+        }
+    }
+    if ($leaks.Count -gt 0) {
+        Write-Host "Privacy guard blocked commit ($($leaks.Count) match(es)):" -ForegroundColor Red
+        foreach ($lk in $leaks) {
+            Write-Host "  $lk" -ForegroundColor Yellow
+        }
+        throw "Privacy guard aborted sync before committing ($($leaks.Count) potential leak(s))."
+    }
+
     $addRes = Invoke-Git -GitArgs @('add', '-A')
     if ($addRes.ExitCode -ne 0) {
         throw "git add failed (exit $($addRes.ExitCode)): $($addRes.Output -join ' ')"

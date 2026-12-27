@@ -52,9 +52,18 @@ if (Get-Command fastfetch.exe -CommandType Application -ErrorAction SilentlyCont
         $cols = 0
         try { $cols = $Host.UI.RawUI.WindowSize.Width } catch { $cols = 0 }
         $smLogo = Join-Path $HOME '.config\fastfetch\pond-butterfly-sm.sixel'
+        $ffCfg = Join-Path $HOME '.config\fastfetch\config.jsonc'
+        $usesSixelLogo = $false
+        if (Test-Path -LiteralPath $ffCfg) {
+            try {
+                $usesSixelLogo = [System.IO.File]::ReadAllText($ffCfg, [System.Text.Encoding]::UTF8) -match 'pond-butterfly\.sixel'
+            } catch {
+                $usesSixelLogo = $false
+            }
+        }
         if ($cols -gt 0 -and $cols -lt 54) {
             & $ffExe --logo none --disable-linewrap false
-        } elseif ($cols -gt 0 -and $cols -lt 82 -and (Test-Path -LiteralPath $smLogo)) {
+        } elseif ($cols -gt 0 -and $cols -lt 82 -and $usesSixelLogo -and (Test-Path -LiteralPath $smLogo)) {
             & $ffExe --logo-type raw --logo $smLogo --logo-position left --logo-width 17 --logo-height 10 --logo-padding-top 5 --logo-padding-left 0 --logo-padding-right 1 --separator " "
         } else {
             & $ffExe
@@ -104,7 +113,7 @@ function update-dots {
     )
     $repoDir = Join-Path $HOME 'dotfiles'
     $localInstaller = Join-Path $repoDir 'install.ps1'
-    if ((Test-Path -LiteralPath (Join-Path $repoDir '.git')) -and (Test-Path -LiteralPath $localInstaller)) {
+    if ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $repoDir '.git')) -and (Test-Path -LiteralPath $localInstaller)) {
         $dirty = @(git -C $repoDir status --porcelain 2>$null | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         if ($dirty.Count -gt 0) {
             Write-Host "Local changes detected in $repoDir -- skipping git pull so nothing is overwritten." -ForegroundColor Yellow

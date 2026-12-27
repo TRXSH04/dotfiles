@@ -56,7 +56,10 @@ def _parse_iso(reset_iso: str | None) -> datetime | None:
     if not reset_iso or reset_iso.startswith("1970-01-01"):
         return None
     try:
-        return datetime.fromisoformat(reset_iso.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(reset_iso.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
     except ValueError:
         return None
 
