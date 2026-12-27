@@ -1727,158 +1727,6 @@ function Get-ComponentDependencyHint {
     return ''
 }
 
-function Write-InteractiveChecklistMd {
-    param(
-        [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][AllowEmptyCollection()][array]$ComponentResults,
-        [Parameter(Mandatory = $true)][AllowEmptyCollection()][array]$NextSteps,
-        [Parameter(Mandatory = $true)][AllowEmptyCollection()][array]$Summary,
-        [Parameter(Mandatory = $true)][AllowEmptyCollection()][array]$SelectedKeys,
-        [Parameter(Mandatory = $true)][bool]$IncludeApps,
-        [Parameter(Mandatory = $true)][bool]$IsAdmin,
-        [string]$BackupRoot = '',
-        [bool]$NoBackup = $false
-    )
-    $lines = New-Object System.Collections.Generic.List[string]
-    $nowStr = Get-Date -Format 'yyyy-MM-dd HH:mm'
-    $appsLabel = if ($IncludeApps) { 'ON' } else { 'OFF (configs only)' }
-    $adminLabel = if ($IsAdmin) { 'Yes' } else { 'No' }
-
-    [void]$lines.Add('# Dotfiles Setup Checklist')
-    [void]$lines.Add('')
-    [void]$lines.Add("> Generated **$nowStr** on **$env:COMPUTERNAME** | Components: **$($SelectedKeys.Count)** | App downloads: **$appsLabel** | Admin: **$adminLabel**")
-    [void]$lines.Add('> Open in VS Code, Obsidian, or GitHub to check off items as you go.')
-    [void]$lines.Add('')
-
-    [void]$lines.Add('## 1. Installed & Configured')
-    [void]$lines.Add('')
-    if ($ComponentResults.Count -eq 0) {
-        [void]$lines.Add('- [ ] No components processed.')
-    } else {
-        foreach ($cr in $ComponentResults) {
-            $mark = if ($cr.Status -eq 'OK') { 'x' } else { ' ' }
-            $tag = if ($cr.Status -eq 'WARN') { ' *(needs attention)*' } elseif ($cr.Status -eq 'SKIP') { ' *(skipped)*' } else { '' }
-            [void]$lines.Add("- [$mark] **$($cr.Name)**$tag -- $($cr.Detail)")
-        }
-    }
-    [void]$lines.Add('')
-
-    $reqSteps = @($NextSteps | Where-Object { -not $_.Optional })
-    $optSteps = @($NextSteps | Where-Object { $_.Optional })
-
-    [void]$lines.Add('## 2. Action Required')
-    [void]$lines.Add('')
-    if ($reqSteps.Count -eq 0) {
-        [void]$lines.Add('- [x] Nothing required -- everything was configured automatically!')
-    } else {
-        foreach ($st in $reqSteps) {
-            [void]$lines.Add("- [ ] **$($st.Title)** -- $($st.Detail)")
-            if (-not [string]::IsNullOrWhiteSpace($st.Command)) {
-                [void]$lines.Add('  ```powershell')
-                [void]$lines.Add("  $($st.Command)")
-                [void]$lines.Add('  ```')
-            }
-        }
-    }
-    [void]$lines.Add('')
-
-    if ($optSteps.Count -gt 0) {
-        [void]$lines.Add('## 3. Optional Setup')
-        [void]$lines.Add('')
-        foreach ($st in $optSteps) {
-            [void]$lines.Add("- [ ] **$($st.Title)** -- $($st.Detail)")
-            if (-not [string]::IsNullOrWhiteSpace($st.Command)) {
-                [void]$lines.Add('  ```powershell')
-                [void]$lines.Add("  $($st.Command)")
-                [void]$lines.Add('  ```')
-            }
-        }
-        [void]$lines.Add('')
-    }
-
-    $warnings = @($Summary | Where-Object { $_.StartsWith('[WARN]') })
-    if ($warnings.Count -gt 0) {
-        [void]$lines.Add('## 4. Warnings From This Run')
-        [void]$lines.Add('')
-        foreach ($w in $warnings) {
-            [void]$lines.Add("- [ ] $w")
-        }
-        [void]$lines.Add('')
-    }
-
-    [void]$lines.Add('## 5. Quick Verification (Smoke Tests)')
-    [void]$lines.Add('')
-    if ($SelectedKeys -contains 'glazewm') {
-        [void]$lines.Add('- [ ] **GlazeWM:** Press `Alt+Shift+R` to reload config; confirm `Alt+X` opens Terminal.')
-    }
-    if ($SelectedKeys -contains 'yasb') {
-        [void]$lines.Add('- [ ] **YASB:** Confirm the top bar is visible with clock, volume, battery, and workspaces.')
-    }
-    if ($SelectedKeys -contains 'flow-launcher') {
-        [void]$lines.Add('- [ ] **Flow Launcher:** Press `Ctrl+Space` and search for a local file (`doc:` uses Everything content search).')
-    }
-    if ($SelectedKeys -contains 'everything') {
-        [void]$lines.Add('- [ ] **Everything:** Check tray icon is running and indexing files without UAC prompts.')
-    }
-    if ($SelectedKeys -contains 'windhawk') {
-        [void]$lines.Add('- [ ] **Windhawk:** Confirm the tray icon is running and taskbar/explorer/alt-tab styling is active.')
-    }
-    if ($SelectedKeys -contains 'powershell') {
-        [void]$lines.Add('- [ ] **PowerShell 7:** Open a new tab and verify the Oh My Posh prompt, `ls` icons, and `Ctrl+R` history search.')
-    }
-    if ($SelectedKeys -contains 'windows-terminal') {
-        [void]$lines.Add('- [ ] **Windows Terminal:** Confirm TokyoNightStorm colors, acrylic blur, and JetBrainsMono Nerd Font glyphs.')
-    }
-    if ($SelectedKeys -contains 'fastfetch') {
-        [void]$lines.Add('- [ ] **Fastfetch:** Run `fastfetch` in Windows Terminal 1.22+ and verify the transparent Sixel Pond butterfly, `GlazeWM` detection, and aligned 3-group layout.')
-    }
-    if ($SelectedKeys -contains 'btop') {
-        [void]$lines.Add('- [ ] **btop:** Run `btop` and verify transparent terminal-matched theme with rounded Braille graphs.')
-    }
-    if ($SelectedKeys -contains 'spicetify') {
-        [void]$lines.Add('- [ ] **Spicetify:** Open Spotify and verify the Hazy theme and Marketplace tab are loaded.')
-    }
-    if ($SelectedKeys -contains 'zen') {
-        [void]$lines.Add('- [ ] **Zen Browser:** Check `about:preferences#zenMarketplace` to confirm mods (including SuperPins) loaded.')
-    }
-    if ($SelectedKeys -contains 'antigravity') {
-        [void]$lines.Add('- [ ] **Antigravity:** Run `agy usage --json` in a terminal to verify live quota access.')
-    }
-    if ($SelectedKeys -contains 'argus') {
-        [void]$lines.Add('- [ ] **Argus:** Launch Argus (or press `Ctrl+Shift+Esc` if you enabled Task Manager replacement).')
-    }
-    if ($SelectedKeys -contains 'zapfast') {
-        [void]$lines.Add('- [ ] **ZapFast:** Confirm WhatsApp chats sync after scanning the QR code.')
-    }
-    if ($SelectedKeys -contains 'taskbar') {
-        [void]$lines.Add('- [ ] **Clean Taskbar:** Confirm pinned icons are gone and Widgets/Chat/Task View are hidden.')
-    }
-    if ($SelectedKeys -contains 'ui-tweaks') {
-        [void]$lines.Add('- [ ] **Windows UI Tweaks:** Confirm Dark Mode, Explorer file extensions, Snap Assist off, and Bing search off (undo anytime with `restore-dots`).')
-    }
-    if ($SelectedKeys -contains 'wallpapers') {
-        [void]$lines.Add('- [ ] **Wallpapers:** Confirm images are in `~/Wallpapers`.')
-    }
-    [void]$lines.Add('')
-
-    [void]$lines.Add('## 6. If Something Goes Wrong (Troubleshooting)')
-    [void]$lines.Add('')
-    [void]$lines.Add('- **GlazeTiler build fails to link:** Install MSVC C++ Build Tools ("Desktop development with C++") from https://visualstudio.microsoft.com/visual-cpp-build-tools/, restart terminal, and run `cargo install --git https://github.com/Dutch-Raptor/glazetiler.git`.')
-    [void]$lines.Add('- **Spicetify errors on Microsoft Store Spotify:** Uninstall the Store app and install `Spotify.Spotify` (website `.exe`), sign in once, then run `spicetify backup apply`.')
-    [void]$lines.Add('- **Zen Browser missing mods or space tag still visible:** Zen removed native `zen.workspaces.show-workspace-indicator`; **SuperPins** hides it via CSS. Open Zen once, close it, and re-run with only Zen selected (downloads OFF).')
-    [void]$lines.Add('- **Windhawk mods not active:** Re-run with only Windhawk selected and click **Yes** on the UAC prompt, or open Windhawk UI to inspect/install mods listed in `SETUP.md`.')
-    [void]$lines.Add('- **Everything keeps showing UAC prompt:** Open Everything -> `Tools` -> `Options` -> `General` -> check **Everything Service** -> `OK`.')
-    [void]$lines.Add('- **Windows 11 Taskbar Widgets stayed ON:** Windows UCPD blocks scripts from flipping `TaskbarDa`. Toggle **Widgets** off manually in **Settings -> Personalization -> Taskbar**.')
-    [void]$lines.Add('- **Missing icons/boxes in Terminal:** Restart Windows Terminal once after installing JetBrainsMono Nerd Font so the font cache refreshes.')
-    if (-not $NoBackup -and -not [string]::IsNullOrWhiteSpace($BackupRoot)) {
-        [void]$lines.Add("- **Undo / Restore previous configs:** Run ``restore-dots`` (or ``.\install.ps1 -Rollback``) to restore backups saved at ``$BackupRoot``.")
-    }
-    [void]$lines.Add('')
-    [void]$lines.Add('Full reference guide: https://github.com/TRXSH04/dotfiles/blob/main/SETUP.md')
-
-    Write-Utf8NoBom -Path $Path -Content (($lines -join "`r`n") + "`r`n")
-}
-
 function Render-InteractiveMenuFrame {
     param(
         [Parameter(Mandatory = $true)][array]$Items,
@@ -3292,7 +3140,6 @@ try {
 
     $summary = New-Object System.Collections.ArrayList
     $nextSteps = New-Object System.Collections.ArrayList
-    $componentResults = New-Object System.Collections.Generic.List[object]
     $deferredEverythingExe = ''
     $pythonwPath = Detect-PythonwPath
     $isAdmin = Test-IsAdmin
@@ -3443,7 +3290,6 @@ try {
             }
             Write-Host "  [OK] GlazeWM -> $dst" -ForegroundColor Green
             [void]$summary.Add("[OK] GlazeWM config deployed to $dst")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'glazewm'; Name = 'GlazeWM'; Status = 'OK'; Detail = "Config deployed to ``$dst``" })
         }
     }
 
@@ -3504,11 +3350,9 @@ try {
                 if (-not (Test-PyQt6Installed)) {
                     Add-NextStep -List $nextSteps -Title 'Install PyQt6 for YASB popup' -Detail 'Restart your terminal so Python is on PATH, then run:' -Command 'pip install PyQt6'
                 }
-                [void]$componentResults.Add([PSCustomObject]@{ Key = 'yasb'; Name = 'YASB'; Status = 'OK'; Detail = "Config & Antigravity widget deployed to ``$yasbDstDir``" })
             } else {
                 Write-Host "  [INFO] Antigravity not selected/detected -- hid agy_usage widget in YASB bar." -ForegroundColor DarkGray
                 [void]$summary.Add("[INFO] Antigravity not selected/detected -- hid agy_usage widget in YASB bar (uncomment '- agy_usage' in ~/.config/yasb/config.yaml if you install it later).")
-                [void]$componentResults.Add([PSCustomObject]@{ Key = 'yasb'; Name = 'YASB'; Status = 'OK'; Detail = "Config deployed to ``$yasbDstDir`` (agy_usage hidden cleanly)" })
             }
 
             $yasbStartupExe = Join-Path $env:ProgramFiles 'YASB\yasb.exe'
@@ -3623,10 +3467,8 @@ try {
                 } else {
                     Write-Host "  [INFO] Deferring Everything startup until UAC service install completes." -ForegroundColor DarkGray
                 }
-                [void]$componentResults.Add([PSCustomObject]@{ Key = 'everything'; Name = 'Everything'; Status = 'OK'; Detail = "Config deployed to ``$evDst``" })
             } else {
                 [void]$summary.Add("[INFO] Everything.exe not found yet; install 'voidtools.Everything' so Flow Launcher can connect to it.")
-                [void]$componentResults.Add([PSCustomObject]@{ Key = 'everything'; Name = 'Everything'; Status = 'WARN'; Detail = 'Config written, Everything.exe not found yet' })
             }
 
             Write-Host "  [OK] Everything -> $evDst" -ForegroundColor Green
@@ -3781,7 +3623,6 @@ try {
 
             Write-Host "  [OK] Flow Launcher -> $flowDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] Flow Launcher settings and theme 'tb.xaml' deployed to $flowDstDir")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'flow-launcher'; Name = 'Flow Launcher'; Status = 'OK'; Detail = "Deployed to ``$flowDstDir`` (wired to Everything)" })
         }
     }
 
@@ -3824,7 +3665,6 @@ try {
                     Write-Warning "UAC prompt was declined. Windhawk mods and settings were not installed."
                     [void]$summary.Add("[WARN] Windhawk skipped because UAC elevation was declined.")
                     Add-NextStep -List $nextSteps -Title 'Install Windhawk mods (UAC required)' -Detail 'Re-run the installer and click Yes on the Administrator prompt (select only Windhawk).' -Command 'irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex'
-                    [void]$componentResults.Add([PSCustomObject]@{ Key = 'windhawk'; Name = 'Windhawk'; Status = 'WARN'; Detail = 'UAC prompt declined; re-run to install mods' })
                 } elseif ($privRes.windhawkFailed -eq 0 -and $privRes.windhawkInstalled -eq $mods.Count -and [string]::IsNullOrWhiteSpace($privRes.error)) {
                     Write-Host "  [OK] Windhawk -> installed & activated $($privRes.windhawkInstalled) precompiled mods + settings" -ForegroundColor Green
                     [void]$summary.Add("[OK] Windhawk installed & activated $($privRes.windhawkInstalled) precompiled mods + HKLM settings.")
@@ -3836,10 +3676,8 @@ try {
                                 Write-Host "  [INFO] Launched Windhawk tray process." -ForegroundColor DarkGray
                             } catch { }
                         }
-                        [void]$componentResults.Add([PSCustomObject]@{ Key = 'windhawk'; Name = 'Windhawk'; Status = 'OK'; Detail = "$($privRes.windhawkInstalled)/$($mods.Count) precompiled mods active + service restarted" })
                     } else {
                         Add-NextStep -List $nextSteps -Title 'Install Windhawk app' -Detail 'Mods & settings were restored, but Windhawk.exe is missing. Install it to activate the mods:' -Command 'winget install --id RamenSoftware.Windhawk -e'
-                        [void]$componentResults.Add([PSCustomObject]@{ Key = 'windhawk'; Name = 'Windhawk'; Status = 'WARN'; Detail = "Mods restored, but Windhawk app not installed yet" })
                     }
                 } else {
                     $errSummary = if (-not [string]::IsNullOrWhiteSpace($privRes.error)) {
@@ -3849,8 +3687,7 @@ try {
                     }
                     Write-Warning "Windhawk installed $($privRes.windhawkInstalled)/$($mods.Count) mods. Issues: $errSummary"
                     [void]$summary.Add("[WARN] Windhawk installed $($privRes.windhawkInstalled)/$($mods.Count) mods ($($privRes.windhawkFailed) failed).")
-                    Add-NextStep -List $nextSteps -Title 'Finish Windhawk mods' -Detail "Open the Windhawk UI and install any missing mods listed in SETUP.md ($($privRes.windhawkFailed) failed)."
-                    [void]$componentResults.Add([PSCustomObject]@{ Key = 'windhawk'; Name = 'Windhawk'; Status = 'WARN'; Detail = "$($privRes.windhawkInstalled)/$($mods.Count) mods installed ($($privRes.windhawkFailed) failed)" })
+                    Add-NextStep -List $nextSteps -Title 'Finish Windhawk mods' -Detail "Open the Windhawk UI and install any missing mods listed in windhawk/mods.json ($($privRes.windhawkFailed) failed)."
                 }
             } finally {
                 if (Test-Path -LiteralPath $whStageDir) {
@@ -3991,9 +3828,6 @@ try {
             } else {
                 Add-NextStep -List $nextSteps -Title 'Install & apply Spicetify' -Detail 'Install Spicetify CLI, sign into the website version of Spotify once, then run:' -Command $spCmdLabel
             }
-            $spStatus = if ($spicetifyApplied) { 'OK' } else { 'WARN' }
-            $spDetail = if ($spicetifyApplied) { "Hazy theme applied (``$spCmdLabel``)" } else { "Configs deployed; run ``$spCmdLabel`` to apply" }
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'spicetify'; Name = 'Spicetify'; Status = $spStatus; Detail = $spDetail })
         }
     }
 
@@ -4014,7 +3848,6 @@ try {
             }
             Write-Host "  [OK] Wallpapers ($($wpFiles.Count) files) -> $wpDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] Copied $($wpFiles.Count) wallpapers to $wpDstDir")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'wallpapers'; Name = 'Wallpapers'; Status = 'OK'; Detail = "Copied $($wpFiles.Count) images to ``$wpDstDir``" })
         }
     }
 
@@ -4066,7 +3899,6 @@ try {
 
             Write-Host "  [OK] PowerShell + Oh My Posh -> $profileDst" -ForegroundColor Green
             [void]$summary.Add("[OK] PowerShell 7 profile, TokyoNight theme, and .omp.ps1 deployed.")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'powershell'; Name = 'PowerShell 7 + Oh My Posh'; Status = 'OK'; Detail = "Guarded profile & ``.omp.ps1`` deployed" })
         }
     }
 
@@ -4096,8 +3928,6 @@ try {
             Write-Utf8NoBom -Path $wtDst -Content $renderedWt
             Write-Host "  [OK] Windows Terminal -> $wtDst" -ForegroundColor Green
             [void]$summary.Add("[OK] Windows Terminal settings deployed to $wtDst")
-            $wtDetail = if ($null -ne $resolvedPwsh) { "Deployed to ``$wtDst`` (default: PowerShell 7)" } else { "Deployed to ``$wtDst`` (default: Windows PowerShell)" }
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'windows-terminal'; Name = 'Windows Terminal'; Status = 'OK'; Detail = $wtDetail })
         }
     }
 
@@ -4127,7 +3957,6 @@ try {
                 Write-Warning "Zen Browser profile not found. Open Zen once so it creates its real default profile, close it, then re-run selecting only Zen Browser (downloads OFF)."
                 [void]$summary.Add("[WARN] Zen Browser profile not found yet.")
                 Add-NextStep -List $nextSteps -Title 'Finish Zen Browser config' -Detail 'Open Zen Browser once so it creates its real default profile, close it, then re-run selecting only Zen Browser (downloads OFF).' -Command 'irm https://raw.githubusercontent.com/TRXSH04/dotfiles/main/install.ps1 | iex'
-                [void]$componentResults.Add([PSCustomObject]@{ Key = 'zen'; Name = 'Zen Browser'; Status = 'WARN'; Detail = 'Open Zen once, then re-run to deploy mods' })
             } else {
                 foreach ($jsonFile in @('zen-themes.json', 'customKeys.json')) {
                     $jfSrc = Join-Path $zenSrc $jsonFile
@@ -4171,7 +4000,6 @@ try {
 
                 Write-Host "  [OK] Zen Browser -> $zenProfile" -ForegroundColor Green
                 [void]$summary.Add("[OK] Zen Browser customizations (mods, shortcuts, user.js & UI prefs - no pins/history) deployed to $zenProfile")
-                [void]$componentResults.Add([PSCustomObject]@{ Key = 'zen'; Name = 'Zen Browser'; Status = 'OK'; Detail = "Mods & UI prefs deployed to ``$zenProfile``" })
             }
         }
     }
@@ -4184,11 +4012,9 @@ try {
         Show-PacmanSweep -Label 'Checking Antigravity' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         if (-not $doInstallApps) {
             [void]$summary.Add("[INFO] Google Antigravity is app-only; re-run without -SkipApps to install Google.Antigravity.")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'antigravity'; Name = 'Google Antigravity'; Status = 'SKIP'; Detail = 'App downloads were OFF' })
         } else {
             Write-Host "  [OK] Google Antigravity -> ready" -ForegroundColor Green
             Add-NextStep -List $nextSteps -Title 'Sign into Google Antigravity' -Detail 'Sign in so the agy CLI works for live quota data in the YASB widget.' -Optional
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'antigravity'; Name = 'Google Antigravity'; Status = 'OK'; Detail = 'Installed / ready' })
         }
     }
 
@@ -4220,7 +4046,6 @@ try {
             }
             Write-Host "  [OK] Fastfetch -> $ffDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] Fastfetch config and Pond butterfly logo deployed to $ffDstDir")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'fastfetch'; Name = 'Fastfetch'; Status = 'OK'; Detail = "Pond butterfly config deployed to ``$ffDstDir``" })
         }
     }
 
@@ -4250,7 +4075,6 @@ try {
                 }
                 Write-Host "  [OK] btop -> $btopDst" -ForegroundColor Green
                 [void]$summary.Add("[OK] btop config deployed to $btopDst")
-                [void]$componentResults.Add([PSCustomObject]@{ Key = 'btop'; Name = 'btop'; Status = 'OK'; Detail = "Config deployed to ``$btopDst``" })
             } else {
                 $fallbackDir = Join-Path $UserProfile '.config\btop'
                 $fallbackDst = Join-Path $fallbackDir 'btop.conf'
@@ -4258,7 +4082,6 @@ try {
                 Write-Utf8NoBom -Path $fallbackDst -Content $btopContent
                 Write-Host "  [OK] btop -> $fallbackDst (fallback)" -ForegroundColor Green
                 [void]$summary.Add("[INFO] btop4win executable not found; saved btop.conf to $fallbackDst. Install 'aristocratos.btop4win' (or 'scoop install btop') and re-run '.\install.ps1 -Only btop -SkipApps'.")
-                [void]$componentResults.Add([PSCustomObject]@{ Key = 'btop'; Name = 'btop'; Status = 'WARN'; Detail = "btop4win not found; saved fallback config to ``$fallbackDst``" })
             }
         }
     }
@@ -4271,11 +4094,9 @@ try {
         Show-PacmanSweep -Label 'Checking Argus' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         if (-not $doInstallApps) {
             [void]$summary.Add("[INFO] Argus is app-only; re-run without -SkipApps to install Ray-lea.Argus.")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'argus'; Name = 'Argus (Task Manager)'; Status = 'SKIP'; Detail = 'App downloads were OFF' })
         } else {
             Write-Host "  [OK] Argus -> ready" -ForegroundColor Green
             Add-NextStep -List $nextSteps -Title 'Replace Windows Task Manager with Argus' -Detail 'Open Argus -> Settings -> enable Replace Windows Task Manager (requires Admin) for Ctrl+Shift+Esc.' -Optional
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'argus'; Name = 'Argus (Task Manager)'; Status = 'OK'; Detail = 'Installed / ready' })
         }
     }
 
@@ -4287,11 +4108,9 @@ try {
         Show-PacmanSweep -Label 'Checking ZapFast' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
         if (-not $doInstallApps) {
             [void]$summary.Add("[INFO] ZapFast is app-only; re-run without -SkipApps to install ZapFast.")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'zapfast'; Name = 'ZapFast (WhatsApp)'; Status = 'SKIP'; Detail = 'App downloads were OFF' })
         } else {
             Write-Host "  [OK] ZapFast -> ready" -ForegroundColor Green
             Add-NextStep -List $nextSteps -Title 'Link ZapFast to WhatsApp' -Detail 'Launch ZapFast once and scan the WhatsApp QR code from your phone.' -Optional
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'zapfast'; Name = 'ZapFast (WhatsApp)'; Status = 'OK'; Detail = 'Installed / ready' })
         }
     }
 
@@ -4397,10 +4216,8 @@ try {
             Write-Host "  [INFO] Windows protected $blockedList -- toggle off manually in Settings > Personalization > Taskbar." -ForegroundColor Yellow
             [void]$summary.Add("[OK] Cleared taskbar pins (Windows protected: $blockedList).")
             Add-NextStep -List $nextSteps -Title "Hide taskbar toggle(s): $blockedList" -Detail 'Windows blocks scripts from changing this -- toggle it off in Settings -> Personalization -> Taskbar.'
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'taskbar'; Name = 'Clean Taskbar'; Status = 'OK'; Detail = "Cleared pins (Windows protected: $blockedList)" })
         } else {
             [void]$summary.Add("[OK] Cleared taskbar pins and hid Widgets, Chat, and Task View.")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'taskbar'; Name = 'Clean Taskbar'; Status = 'OK'; Detail = 'Cleared pins & hid Widgets/Chat/Task View' })
         }
     }
 
@@ -4485,11 +4302,9 @@ try {
             $blockedUiStr = $uiBlocked -join ', '
             Write-Host "  [WARN] Windows UI Tweaks -> $uiChanged updated, blocked: $blockedUiStr" -ForegroundColor Yellow
             [void]$summary.Add("[WARN] Applied Windows UI Tweaks ($uiChanged updated; blocked: $blockedUiStr).")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'ui-tweaks'; Name = 'Windows UI Tweaks'; Status = 'WARN'; Detail = "$uiChanged updated; blocked: $blockedUiStr" })
         } else {
             Write-Host "  [OK] Windows UI Tweaks -> applied ($uiChanged updated; undo with 'restore-dots')" -ForegroundColor Green
             [void]$summary.Add("[OK] Applied Windows UI Tweaks (Dark Mode, file extensions, Snap Assist off, Bing search off).")
-            [void]$componentResults.Add([PSCustomObject]@{ Key = 'ui-tweaks'; Name = 'Windows UI Tweaks'; Status = 'OK'; Detail = "Applied ($uiChanged updated; undo with ``restore-dots``)" })
         }
     }
 
@@ -4570,32 +4385,12 @@ try {
         }
     }
 
-    $checklistPath = Join-Path $UserProfile 'DOTFILES-CHECKLIST.md'
-    try {
-        Write-InteractiveChecklistMd `
-            -Path $checklistPath `
-            -ComponentResults $componentResults.ToArray() `
-            -NextSteps $nextSteps.ToArray() `
-            -Summary $summary.ToArray() `
-            -SelectedKeys $selectedKeys `
-            -IncludeApps $doInstallApps `
-            -IsAdmin $isAdmin `
-            -BackupRoot $BackupRoot `
-            -NoBackup ([bool]$NoBackup)
-    } catch {
-        Write-Warning "Could not write DOTFILES-CHECKLIST.md: $($_.Exception.Message)"
-        $checklistPath = ''
-    }
-
     Write-Host ""
-    if (-not [string]::IsNullOrWhiteSpace($checklistPath)) {
-        Write-Host "Interactive checklist saved to: $checklistPath" -ForegroundColor Cyan
-        Write-Host "Open it in VS Code, Obsidian, or Notepad to check off remaining items." -ForegroundColor DarkGray
-    }
     if (-not $NoBackup -and (Test-Path -LiteralPath $BackupRoot)) {
-        Write-Host "Backups saved to: $BackupRoot" -ForegroundColor DarkGray
+        Write-Host "Backups saved to: $BackupRoot (undo anytime with 'restore-dots')" -ForegroundColor DarkGray
     }
-    Write-Host "Full guide: https://github.com/TRXSH04/dotfiles/blob/main/SETUP.md" -ForegroundColor DarkGray
+    Write-Host "Run 'dot-doctor' anytime to verify your setup." -ForegroundColor DarkGray
+    Write-Host "Docs & troubleshooting: https://github.com/TRXSH04/dotfiles" -ForegroundColor DarkGray
     Write-Host ""
 } finally {
     if (-not [string]::IsNullOrWhiteSpace($TempZip) -and (Test-Path -LiteralPath $TempZip)) {
