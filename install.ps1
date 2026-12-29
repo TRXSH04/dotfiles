@@ -1063,7 +1063,9 @@ function Install-FlowLauncherPlugins {
 function Install-SpicetifyCli {
     param([System.Collections.ArrayList]$Summary)
     $marketplaceDir = Join-Path $AppData 'spicetify\CustomApps\marketplace'
-    if (($null -ne (Find-SpicetifyExe)) -and (Test-Path -LiteralPath $marketplaceDir)) {
+    $marketplaceThemeDir = Join-Path $AppData 'spicetify\Themes\marketplace'
+    $hasMarketplace = (Test-Path -LiteralPath $marketplaceDir) -and (Test-Path -LiteralPath $marketplaceThemeDir)
+    if (($null -ne (Find-SpicetifyExe)) -and $hasMarketplace) {
         Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
         [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
         return
@@ -1076,7 +1078,7 @@ function Install-SpicetifyCli {
     if ($null -ne (Find-SpicetifyExe)) {
         Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
         [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
-        if (-not (Test-Path -LiteralPath $marketplaceDir)) {
+        if (-not $hasMarketplace) {
             Write-Host "  [INSTALL] Installing Spicetify Marketplace..." -ForegroundColor Cyan
             $origPref = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
@@ -1100,7 +1102,7 @@ function Install-SpicetifyCli {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/cli/main/install.ps1' | Invoke-Expression
         Refresh-SessionPath
-        if (-not (Test-Path -LiteralPath $marketplaceDir)) {
+        if (-not ((Test-Path -LiteralPath $marketplaceDir) -and (Test-Path -LiteralPath $marketplaceThemeDir))) {
             Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.ps1' | Invoke-Expression
         }
         [void]$Summary.Add("[OK] Installed Spicetify CLI and Marketplace.")
@@ -1705,7 +1707,10 @@ function Test-ComponentInstalledQuick {
             return 'new'
         }
         'spicetify' {
-            if ($null -ne (Find-SpicetifyExe)) { return 'installed' }
+            $spOk = ($null -ne (Find-SpicetifyExe)) -and
+                    (Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Spotify.exe')) -and
+                    (Test-Path -LiteralPath (Join-Path $AppData 'spicetify\CustomApps\marketplace'))
+            if ($spOk) { return 'installed' }
             return 'new'
         }
         'zen' {
@@ -2059,7 +2064,6 @@ function Show-FallbackMenu {
             $InstallAppsFlag.Value = $true
         } elseif ($trimmed -eq 'n') {
             foreach ($item in $Items) { $item.Selected = $false }
-            $InstallAppsFlag.Value = $false
         } elseif ($trimmed -eq 'd') {
             $InstallAppsFlag.Value = -not $InstallAppsFlag.Value
         } else {
@@ -2196,8 +2200,7 @@ function Show-InteractiveMenu {
                 $statusMsg = 'Selected all components + downloads ON'
             } elseif ($chLower -eq 'n') {
                 foreach ($item in $Items) { $item.Selected = $false }
-                $InstallAppsFlag.Value = $false
-                $statusMsg = 'Cleared all selections'
+                $statusMsg = 'Cleared all components (press [d] to toggle downloads)'
             } elseif ($k -eq [ConsoleKey]::Enter) {
                 $selCount = @($Items | Where-Object { $_.Selected }).Count
                 if ($selCount -eq 0) {
@@ -3950,10 +3953,11 @@ try {
                 } elseif (-not (Test-Path -LiteralPath $spotifyPrefs)) {
                     Add-NextStep -List $nextSteps -Title 'Apply Spicetify theme' -Detail 'Open the website version of Spotify, sign in once (creates prefs), then run:' -Command $spCmdLabel
                 } else {
-                    $runApply = $All
+                    $runApply = $nonInteractive
                     if (-not $nonInteractive) {
-                        $ans = Read-Host "  Run '$spCmdLabel' now? (y/N)"
-                        $runApply = (-not [string]::IsNullOrWhiteSpace($ans)) -and ($ans.Trim().ToLowerInvariant() -eq 'y')
+                        $ans = Read-Host "  Run '$spCmdLabel' now? (Y/n)"
+                        $ansTrim = if ($null -ne $ans) { $ans.Trim().ToLowerInvariant() } else { '' }
+                        $runApply = ($ansTrim -eq '') -or ($ansTrim -eq 'y') -or ($ansTrim -eq 'yes')
                     }
                     if ($runApply) {
                         $prev = $ErrorActionPreference
@@ -3962,9 +3966,9 @@ try {
                             & $spicetifyExe @spArgs
                             $spCode = $LASTEXITCODE
                             if (($spCode -ne 0) -and ($spArgs.Count -eq 1) -and ($spArgs[0] -eq 'apply')) {
-                                Write-Host "  [RETRY] 'spicetify apply' failed (Spotify may have updated); retrying 'spicetify backup apply'..." -ForegroundColor Yellow
-                                $spArgs = @('backup', 'apply')
-                                $spCmdLabel = 'spicetify backup apply'
+                                Write-Host "  [RETRY] 'spicetify apply' failed (Spotify may have updated); retrying 'spicetify restore backup apply'..." -ForegroundColor Yellow
+                                $spArgs = @('restore', 'backup', 'apply')
+                                $spCmdLabel = 'spicetify restore backup apply'
                                 & $spicetifyExe @spArgs
                                 $spCode = $LASTEXITCODE
                             }
