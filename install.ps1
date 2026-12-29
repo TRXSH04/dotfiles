@@ -1329,6 +1329,8 @@ function Invoke-PrivilegedSetup {
         [string]$WindhawkStageDir = '',
         [string]$WindhawkManifestPath = '',
         [string]$EverythingExe = '',
+        [bool]$DisableStartWebSuggestions = $false,
+        [string]$TargetUserSid = '',
         [bool]$IsAdmin = $false
     )
     $guid = [guid]::NewGuid().ToString('N')
@@ -1337,10 +1339,12 @@ function Invoke-PrivilegedSetup {
     $resultPath = Join-Path $env:TEMP "trxsh04-priv-res-$guid.json"
 
     $cfg = [ordered]@{
-        windhawkStageDir     = $WindhawkStageDir
-        windhawkManifestPath = $WindhawkManifestPath
-        everythingExe        = $EverythingExe
-        resultPath           = $resultPath
+        windhawkStageDir           = $WindhawkStageDir
+        windhawkManifestPath       = $WindhawkManifestPath
+        everythingExe              = $EverythingExe
+        disableStartWebSuggestions = $DisableStartWebSuggestions
+        targetUserSid              = $TargetUserSid
+        resultPath                 = $resultPath
     }
     Write-Utf8NoBom -Path $configPath -Content (ConvertTo-Json -InputObject $cfg -Depth 5)
 
@@ -1350,11 +1354,12 @@ $ErrorActionPreference = 'Stop'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $cfg = ([System.IO.File]::ReadAllText($ConfigPath, [System.Text.Encoding]::UTF8)) | ConvertFrom-Json
 $res = [ordered]@{
-    windhawkInstalled   = 0
-    windhawkFailed      = 0
-    windhawkErrors      = @()
-    everythingServiceOk = $false
-    error               = ''
+    windhawkInstalled            = 0
+    windhawkFailed               = 0
+    windhawkErrors               = @()
+    everythingServiceOk          = $false
+    disableStartWebSuggestionsOk = $false
+    error                        = ''
 }
 $whErrors = New-Object System.Collections.Generic.List[string]
 try {
@@ -1521,6 +1526,26 @@ try {
             $ErrorActionPreference = $prev
         }
     }
+
+    if ($cfg.disableStartWebSuggestions -and -not [string]::IsNullOrWhiteSpace([string]$cfg.targetUserSid)) {
+        try {
+            $hku = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::Users, [Microsoft.Win32.RegistryView]::Default)
+            try {
+                $polSubPath = "$($cfg.targetUserSid)\Software\Policies\Microsoft\Windows\Explorer"
+                $polKey = $hku.CreateSubKey($polSubPath)
+                try {
+                    $polKey.SetValue('DisableSearchBoxSuggestions', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+                    $res.disableStartWebSuggestionsOk = $true
+                } finally {
+                    $polKey.Close()
+                }
+            } finally {
+                $hku.Close()
+            }
+        } catch {
+            $res.disableStartWebSuggestionsOk = $false
+        }
+    }
 } catch {
     $res.error = $_.Exception.Message
 }
@@ -1530,12 +1555,13 @@ $res.windhawkErrors = $whErrors.ToArray()
     Write-Utf8NoBom -Path $workerPath -Content $workerCode
 
     $out = [PSCustomObject]@{
-        uacDeclined         = $false
-        windhawkInstalled   = 0
-        windhawkFailed      = 0
-        windhawkErrors      = @()
-        everythingServiceOk = $false
-        error               = ''
+        uacDeclined                  = $false
+        windhawkInstalled            = 0
+        windhawkFailed               = 0
+        windhawkErrors               = @()
+        everythingServiceOk          = $false
+        disableStartWebSuggestionsOk = $false
+        error                        = ''
     }
 
     try {
@@ -1563,6 +1589,9 @@ $res.windhawkErrors = $whErrors.ToArray()
             $out.windhawkFailed = [int]$parsed.windhawkFailed
             $out.windhawkErrors = if ($null -ne $parsed.windhawkErrors) { @($parsed.windhawkErrors) } else { @() }
             $out.everythingServiceOk = [bool]$parsed.everythingServiceOk
+            if ($parsed.PSObject.Properties['disableStartWebSuggestionsOk']) {
+                $out.disableStartWebSuggestionsOk = [bool]$parsed.disableStartWebSuggestionsOk
+            }
             $out.error = [string]$parsed.error
         } else {
             $out.error = 'Elevated helper did not write a result file.'
@@ -1578,6 +1607,22 @@ $res.windhawkErrors = $whErrors.ToArray()
     return $out
 }
 
+function Get-EffectiveItemDownloads {
+    param(
+        [Parameter(Mandatory = $true)][object]$Item,
+        [Parameter(Mandatory = $true)][array]$Items
+    )
+    $raw = @($Item.Downloads)
+    if ($Item.Key -ne 'yasb') { return $raw }
+    $agyItem = $Items | Where-Object { $_.Key -eq 'antigravity' } | Select-Object -First 1
+    $agyWanted = ($null -ne $agyItem) -and (
+        ([bool]$agyItem.Selected) -or
+        ($agyItem.PSObject.Properties['InstalledState'] -and ($agyItem.InstalledState -eq 'installed'))
+    )
+    if ($agyWanted) { return $raw }
+    return @($raw | Where-Object { $_ -ne 'Python 3.13 + PyQt6 (pip)' })
+}
+
 function Get-SelectedDownloadsList {
     param(
         [Parameter(Mandatory = $true)][array]$Items,
@@ -1589,7 +1634,7 @@ function Get-SelectedDownloadsList {
     }
     foreach ($item in $Items) {
         if (-not $item.Selected) { continue }
-        foreach ($dl in @($item.Downloads)) {
+        foreach ($dl in @(Get-EffectiveItemDownloads -Item $item -Items $Items)) {
             if (-not [string]::IsNullOrWhiteSpace($dl) -and -not $result.Contains($dl)) {
                 [void]$result.Add($dl)
             }
@@ -1805,7 +1850,7 @@ function Render-InteractiveMenuFrame {
         $ptr = if ($isCur) { '>' } else { ' ' }
         $mark = if ($item.Selected) { 'x' } else { ' ' }
         $numStr = ('{0,2}' -f ($i + 1))
-        $dlCount = @($item.Downloads).Count
+        $dlCount = @(Get-EffectiveItemDownloads -Item $item -Items $Items).Count
         $instState = if ($item.PSObject.Properties['InstalledState']) { [string]$item.InstalledState } else { 'new' }
         $badge = if ($instState -eq 'action') {
             '[action]'
@@ -1864,7 +1909,7 @@ function Render-InteractiveMenuFrame {
     Write-TuiLine -Text $borderH -ForegroundColor DarkCyan -Width $BoxWidth
     if ($CursorIndex -lt $Items.Count) {
         $cur = $Items[$CursorIndex]
-        $curDlList = @($cur.Downloads)
+        $curDlList = @(Get-EffectiveItemDownloads -Item $cur -Items $Items)
         $curState = if ($cur.PSObject.Properties['InstalledState']) { [string]$cur.InstalledState } else { 'new' }
         $stateWord = switch ($curState) {
             'installed' { 'installed' }
@@ -2773,20 +2818,40 @@ function Invoke-DotfilesRollback {
             foreach ($s in $snaps) {
                 if ($null -eq $s -or [string]::IsNullOrWhiteSpace([string]$s.Path) -or [string]::IsNullOrWhiteSpace([string]$s.Name)) { continue }
                 try {
+                    $curExisted = $false
+                    $curVal = $null
+                    if (Test-Path -LiteralPath ([string]$s.Path)) {
+                        $curKey = Get-Item -LiteralPath ([string]$s.Path) -ErrorAction Stop
+                        if ($curKey.GetValueNames() -contains ([string]$s.Name)) {
+                            $curExisted = $true
+                            $curVal = $curKey.GetValue([string]$s.Name)
+                        }
+                    }
                     if ([bool]$s.Existed) {
+                        if ($curExisted -and ([string]$curVal -eq [string]$s.Value)) {
+                            continue
+                        }
                         if (-not (Test-Path -LiteralPath ([string]$s.Path))) {
                             New-Item -Path ([string]$s.Path) -Force | Out-Null
                         }
                         New-ItemProperty -Path ([string]$s.Path) -Name ([string]$s.Name) -Value $s.Value -PropertyType ([string]$s.Type) -Force -ErrorAction Stop | Out-Null
-                    } elseif (Test-Path -LiteralPath ([string]$s.Path)) {
-                        Remove-ItemProperty -Path ([string]$s.Path) -Name ([string]$s.Name) -ErrorAction SilentlyContinue
+                    } else {
+                        if (-not $curExisted) {
+                            continue
+                        }
+                        Remove-ItemProperty -Path ([string]$s.Path) -Name ([string]$s.Name) -ErrorAction Stop
                     }
                     Write-Host "  [OK] Registry value restored: $($s.Name)" -ForegroundColor Green
                     $restoredCount++
                     $restartExplorer = $true
                 } catch {
-                    Write-Warning "Could not restore registry value $($s.Name): $($_.Exception.Message)"
-                    $failedCount++
+                    $isPolicyKey = ([string]$s.Path) -match 'Software\\Policies\\'
+                    if ($isPolicyKey -and (-not (Test-IsAdmin)) -and ($_.Exception -is [System.UnauthorizedAccessException])) {
+                        Write-Host "  [INFO] Skipped admin-only policy restore ($($s.Name)); re-run 'restore-dots' as Admin to revert it." -ForegroundColor DarkGray
+                    } else {
+                        Write-Warning "Could not restore registry value $($s.Name): $($_.Exception.Message)"
+                        $failedCount++
+                    }
                 }
             }
         } catch {
@@ -3158,6 +3223,38 @@ try {
     $pythonwPath = Detect-PythonwPath
     $isAdmin = Test-IsAdmin
 
+    $currentUserSid = try { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { '' }
+    $wantPrivStartPolicy = (-not $isAdmin) -and ($selectedKeys -contains 'ui-tweaks')
+    $privStartPolicyApplied = $false
+    $preStartPolicySnap = $null
+    if ($wantPrivStartPolicy) {
+        $polPath = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
+        $polExisted = $false
+        $polOrigVal = $null
+        $polOrigType = 'DWord'
+        try {
+            if (Test-Path -LiteralPath $polPath) {
+                $polItem = Get-Item -LiteralPath $polPath -ErrorAction Stop
+                if ($polItem.GetValueNames() -contains 'DisableSearchBoxSuggestions') {
+                    $polExisted = $true
+                    $polOrigVal = $polItem.GetValue('DisableSearchBoxSuggestions')
+                    $polKind = $polItem.GetValueKind('DisableSearchBoxSuggestions')
+                    if ($null -ne $polKind) { $polOrigType = $polKind.ToString() }
+                }
+            }
+        } catch { }
+        $preStartPolicySnap = [PSCustomObject]@{
+            Path    = $polPath
+            Name    = 'DisableSearchBoxSuggestions'
+            Existed = [bool]$polExisted
+            Value   = $polOrigVal
+            Type    = $polOrigType
+        }
+        if ($polExisted -and ([string]$polOrigVal -eq '1')) {
+            $wantPrivStartPolicy = $false
+        }
+    }
+
     Write-Host ""
     Write-Host "Selected components: $($selectedKeys -join ', ')" -ForegroundColor Cyan
     Write-Host "Install missing apps/fonts: $doInstallApps" -ForegroundColor Cyan
@@ -3225,14 +3322,39 @@ try {
         }
         if ($selectedKeys -contains 'spicetify') {
             $storeSpotify = Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue
+            $spotifyExe = Join-Path $AppData 'Spotify\Spotify.exe'
             if ($null -ne $storeSpotify) {
                 Write-Warning "Microsoft Store version of Spotify detected (SpotifyAB.SpotifyMusic). Spicetify does NOT support the Store version -- please uninstall it and use the website version."
-                [void]$summary.Add("[WARN] Microsoft Store Spotify detected; uninstall it so Spicetify can patch the website version.")
+                if ((-not (Test-Path -LiteralPath $spotifyExe)) -and (-not $nonInteractive) -and (-not (Test-IsAdmin))) {
+                    $rmAns = Read-Host "  Remove Microsoft Store Spotify now so the website version can install? (y/N)"
+                    if ((-not [string]::IsNullOrWhiteSpace($rmAns)) -and ($rmAns.Trim().ToLowerInvariant() -eq 'y')) {
+                        try {
+                            Stop-Process -Name 'Spotify' -Force -ErrorAction SilentlyContinue
+                            Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction Stop
+                            $storeSpotify = Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue
+                            if ($null -eq $storeSpotify) {
+                                Write-Host "  [OK] Removed Microsoft Store Spotify." -ForegroundColor Green
+                                [void]$summary.Add("[OK] Removed Microsoft Store Spotify.")
+                            } else {
+                                Write-Warning "Microsoft Store Spotify is still installed after removal attempt."
+                                [void]$summary.Add("[WARN] Microsoft Store Spotify could not be removed automatically.")
+                            }
+                        } catch {
+                            Write-Warning "Failed to remove Microsoft Store Spotify: $($_.Exception.Message)"
+                            [void]$summary.Add("[WARN] Failed to remove Microsoft Store Spotify: $($_.Exception.Message)")
+                        }
+                    }
+                }
+                if ($null -ne $storeSpotify) {
+                    [void]$summary.Add("[WARN] Microsoft Store Spotify detected; uninstall it so Spicetify can patch the website version.")
+                }
             }
 
-            $spotifyExe = Join-Path $AppData 'Spotify\Spotify.exe'
             if (-not (Test-Path -LiteralPath $spotifyExe)) {
-                if (Test-IsAdmin) {
+                if ($null -ne $storeSpotify) {
+                    Write-Host "  [SKIP] Skipping Spotify (Website .exe) download while Microsoft Store Spotify is installed (installer fails with exit code 29)." -ForegroundColor Yellow
+                    [void]$summary.Add("[SKIP] Skipped Spotify (Website .exe) download until Microsoft Store Spotify is removed.")
+                } elseif (Test-IsAdmin) {
                     Write-Host "  [SKIP] Spotify (Website .exe) installer cannot run as Administrator (run in a normal terminal)." -ForegroundColor Yellow
                     [void]$summary.Add("[INFO] Spotify (Website .exe) cannot install as Administrator; run 'winget install --id Spotify.Spotify -e' in a normal terminal.")
                 } else {
@@ -3665,7 +3787,11 @@ try {
                 $whManifestPath = Join-Path $whStageDir 'manifest.json'
                 Write-Utf8NoBom -Path $whManifestPath -Content (ConvertTo-Json -InputObject $stagedRecords -Depth 10)
 
-                $privRes = Invoke-PrivilegedSetup -WindhawkStageDir $whStageDir -WindhawkManifestPath $whManifestPath -EverythingExe $deferredEverythingExe -IsAdmin $isAdmin
+                $privRes = Invoke-PrivilegedSetup -WindhawkStageDir $whStageDir -WindhawkManifestPath $whManifestPath -EverythingExe $deferredEverythingExe -DisableStartWebSuggestions $wantPrivStartPolicy -TargetUserSid $currentUserSid -IsAdmin $isAdmin
+                if ($wantPrivStartPolicy -and $privRes.disableStartWebSuggestionsOk) {
+                    $privStartPolicyApplied = $true
+                    $wantPrivStartPolicy = $false
+                }
                 if (-not [string]::IsNullOrWhiteSpace($deferredEverythingExe)) {
                     $evToStartLater = $deferredEverythingExe
                     if ($privRes.everythingServiceOk) {
@@ -3723,7 +3849,11 @@ try {
     # 5b. Standalone Everything Service UAC elevation (when Windhawk wasn't selected)
     if (-not [string]::IsNullOrWhiteSpace($deferredEverythingExe)) {
         $evToStartLater = $deferredEverythingExe
-        $evPrivRes = Invoke-PrivilegedSetup -EverythingExe $evToStartLater -IsAdmin $isAdmin
+        $evPrivRes = Invoke-PrivilegedSetup -EverythingExe $evToStartLater -DisableStartWebSuggestions $wantPrivStartPolicy -TargetUserSid $currentUserSid -IsAdmin $isAdmin
+        if ($wantPrivStartPolicy -and $evPrivRes.disableStartWebSuggestionsOk) {
+            $privStartPolicyApplied = $true
+            $wantPrivStartPolicy = $false
+        }
         if ($evPrivRes.everythingServiceOk) {
             [void]$summary.Add("[OK] Everything Service installed and running for instant NTFS indexing.")
         } elseif ($evPrivRes.uacDeclined) {
@@ -3803,8 +3933,14 @@ try {
             }
             $spCmdLabel = "spicetify $($spArgs -join ' ')"
             $spicetifyApplied = $false
-            if ($isAdmin -and -not (Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Spotify.exe'))) {
-                Add-NextStep -List $nextSteps -Title 'Install Spotify (Website .exe) in a normal terminal' -Detail 'Spotify blocks Admin installation. Uninstall Microsoft Store Spotify if present, open a regular PowerShell window, and run:' -Command 'winget install --id Spotify.Spotify -e'
+            $hasWebsiteSpotify = Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Spotify.exe')
+            $hasStoreSpotify = $null -ne (Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue)
+            if (-not $hasWebsiteSpotify) {
+                if ($hasStoreSpotify) {
+                    Add-NextStep -List $nextSteps -Title 'Replace Microsoft Store Spotify with website version' -Detail 'Spicetify only supports the website .exe. Run this in a normal PowerShell window to swap it:' -Command 'Get-AppxPackage *SpotifyAB.SpotifyMusic* | Remove-AppxPackage; winget install --id Spotify.Spotify -e'
+                } elseif ($isAdmin) {
+                    Add-NextStep -List $nextSteps -Title 'Install Spotify (Website .exe) in a normal terminal' -Detail 'Spotify blocks Admin installation. Open a regular PowerShell window and run:' -Command 'winget install --id Spotify.Spotify -e'
+                }
             }
             if ($null -ne $spicetifyExe) {
                 if ($isAdmin) {
@@ -4264,14 +4400,23 @@ try {
             @{ Path = 'HKCU:\Control Panel\Desktop'; Name = 'WindowArrangementActive'; Value = '0'; Type = 'String'; Label = 'Disable Aero Snap drag' },
             @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'BingSearchEnabled'; Value = 0; Type = 'DWord'; Label = 'Disable Bing search' },
             @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'CortanaConsent'; Value = 0; Type = 'DWord'; Label = 'Disable Cortana consent' },
-            @{ Path = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Value = 1; Type = 'DWord'; Label = 'Disable Start web suggestions' }
+            @{ Path = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Value = 1; Type = 'DWord'; Label = 'Disable Start web suggestions'; AdminOnly = $true }
         )
 
         $uiSnapshot = New-Object System.Collections.Generic.List[object]
         $uiChanged = 0
         $uiBlocked = New-Object System.Collections.Generic.List[string]
+        $uiAdminSkipped = New-Object System.Collections.Generic.List[string]
 
         foreach ($tw in $uiTweaks) {
+            if (($tw.Name -eq 'DisableSearchBoxSuggestions') -and $privStartPolicyApplied) {
+                if (-not $NoBackup -and $null -ne $preStartPolicySnap) {
+                    [void]$uiSnapshot.Add($preStartPolicySnap)
+                }
+                $uiChanged++
+                continue
+            }
+
             $existed = $false
             $origVal = $null
             $origType = $tw.Type
@@ -4302,6 +4447,11 @@ try {
                 continue
             }
 
+            if (([bool]$tw.AdminOnly) -and (-not $isAdmin)) {
+                [void]$uiAdminSkipped.Add($tw.Label)
+                continue
+            }
+
             try {
                 if (-not (Test-Path -LiteralPath $tw.Path)) {
                     New-Item -Path $tw.Path -Force -ErrorAction Stop | Out-Null
@@ -4328,6 +4478,11 @@ try {
             $blockedUiStr = $uiBlocked -join ', '
             Write-Host "  [WARN] Windows UI Tweaks -> $uiChanged updated, blocked: $blockedUiStr" -ForegroundColor Yellow
             [void]$summary.Add("[WARN] Applied Windows UI Tweaks ($uiChanged updated; blocked: $blockedUiStr).")
+        } elseif ($uiAdminSkipped.Count -gt 0) {
+            $skippedAdminStr = $uiAdminSkipped -join ', '
+            Write-Host "  [OK] Windows UI Tweaks -> applied ($uiChanged updated; undo with 'restore-dots')" -ForegroundColor Green
+            Write-Host "  [INFO] Skipped admin-only policy ($skippedAdminStr) -- run as Admin or alongside Windhawk/Everything to apply." -ForegroundColor DarkGray
+            [void]$summary.Add("[OK] Applied Windows UI Tweaks ($uiChanged updated; $skippedAdminStr requires Admin).")
         } else {
             Write-Host "  [OK] Windows UI Tweaks -> applied ($uiChanged updated; undo with 'restore-dots')" -ForegroundColor Green
             [void]$summary.Add("[OK] Applied Windows UI Tweaks (Dark Mode, file extensions, Snap Assist off, Bing search off).")
