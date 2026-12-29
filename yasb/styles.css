@@ -60,8 +60,8 @@
 }
 
 .yasb-bar.adaptive {
-    -qproperty-railheight: 4;
-    -qproperty-islandradius: 16;
+    -qproperty-railheight: 3;
+    -qproperty-islandradius: 14;
     -qproperty-grouppadding: 12;
     -qproperty-islands: true;
     -qproperty-edgeradius: 8;
@@ -70,8 +70,8 @@
 /* Base Widget Styling */
 .widget {
     padding: 0px 6px;
-    margin: 4px 0;
-    border-radius: 14px;
+    margin: 3px 0;
+    border-radius: 13px;
     cursor: pointer;
 }
 
@@ -200,11 +200,11 @@
 .glazewm-workspaces .ws-btn {
     background-color: #222222 !important;
     color: #777777 !important;
-    border-radius: 12px !important;
-    min-width: 24px !important;
-    max-width: 24px !important;
-    min-height: 24px !important;
-    max-height: 24px !important;
+    border-radius: 11px !important;
+    min-width: 22px !important;
+    max-width: 22px !important;
+    min-height: 22px !important;
+    max-height: 22px !important;
     margin: 0 3px !important;
     padding: 0px !important;
     transition: all 0.4s ease-in-out !important;
@@ -214,7 +214,7 @@
 .glazewm-workspaces .ws-btn.populated {
     background-color: #444444 !important;
     color: #cccccc !important;
-    border-radius: 12px !important;
+    border-radius: 11px !important;
     transition: all 0.4s ease-in-out !important;
 }
 
@@ -224,7 +224,7 @@
 .glazewm-workspaces .ws-btn.active_populated {
     background-color: #ffffff !important;
     color: #000000 !important;
-    border-radius: 12px !important;
+    border-radius: 11px !important;
     min-width: 52px !important;
     max-width: 64px !important;
     transition: all 0.4s ease-in-out !important;

@@ -32,8 +32,8 @@ The interactive chooser shows `[installed]` / `[new]` status and supports 4 quic
 - **YASB** — `yasb/` (bar, styles, Antigravity widget + Python/`PyQt6`, login auto-start; auto-hides `agy_usage` without Antigravity)
 - **Flow Launcher** — `flow-launcher/` (settings, `tb.xaml` theme, login auto-start, 5 plugins auto-installed)
 - **Everything** — `everything/Everything.ini` (wired to Flow Launcher Path & Content search; Index stays on Windows Index)
-- **Windhawk** — `windhawk/mods.json` (10 precompiled mods + HKLM settings, auto-installed & reused)
-- **Wallpapers** — `wallpapers/` (39 compressed JPEGs, ~12 MB total, max 2560px)
+- **Windhawk** — `windhawk/mods.json` (9 precompiled mods + HKLM settings, auto-installed & reused)
+- **Wallpapers** — `wallpapers/` (42 compressed JPEGs, ~14.3 MB total, max 2560px)
 
 ### Terminal & Shell
 - **PowerShell 7 + Oh My Posh** — `powershell/` (guarded profile, `tokyonight_storm.omp.json`, `eza`, `fzf` + `PSFzf`, helper commands)

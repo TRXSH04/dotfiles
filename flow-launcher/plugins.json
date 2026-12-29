@@ -1,42 +1,42 @@
 [
-    {
-        "ID":  "A3EA904783E14335894354F09DC4B054",
-        "Name":  "CdList",
-        "Version":  "1.3.0",
-        "Author":  "seanmars",
-        "Website":  "https://github.com/seanmars/Flow.Launcher.Plugin.CdList",
-        "ActionKeyword":  "cd"
-    },
-    {
-        "ID":  "D0DB38F5-0199-4DFC-8A8D-1B22F68C157C",
-        "Name":  "Favorites",
-        "Version":  "1.5.0",
-        "Author":  "stax76",
-        "Website":  "https://github.com/stax76/Flow.Launcher.Plugin.Favorites",
-        "ActionKeyword":  "*"
-    },
-    {
-        "ID":  "27D72EBFE7E247958CBC707A7CB504C0",
-        "Name":  "FlowTyper",
-        "Version":  "1.0.2",
-        "Author":  "nebbyJammin",
-        "Website":  "https://github.com/nebbyJammin/FlowTyper",
-        "ActionKeyword":  "ft"
-    },
-    {
-        "ID":  "B8F83948-083D-469D-89DF-3A570F7BF975",
-        "Name":  "Herd",
-        "Version":  "0.1.2",
-        "Author":  "Hermano Cabral",
-        "Website":  "https://github.com/hermanocabral/flowlauncher-herd",
-        "ActionKeyword":  "herd"
-    },
-    {
-        "ID":  "DF2EFA222C4A46F586FBBE815885D306",
-        "Name":  "WingetFlow",
-        "Version":  "1.1.0",
-        "Author":  "gdemazeux",
-        "Website":  "https://github.com/gdemazeux/WingetFlow",
-        "ActionKeyword":  "wget"
-    }
+  {
+    "ID": "A3EA904783E14335894354F09DC4B054",
+    "Name": "CdList",
+    "Version": "1.3.0",
+    "Author": "seanmars",
+    "Website": "https://github.com/seanmars/Flow.Launcher.Plugin.CdList",
+    "ActionKeyword": "cd"
+  },
+  {
+    "ID": "D0DB38F5-0199-4DFC-8A8D-1B22F68C157C",
+    "Name": "Favorites",
+    "Version": "1.5.0",
+    "Author": "stax76",
+    "Website": "https://github.com/stax76/Flow.Launcher.Plugin.Favorites",
+    "ActionKeyword": "*"
+  },
+  {
+    "ID": "27D72EBFE7E247958CBC707A7CB504C0",
+    "Name": "FlowTyper",
+    "Version": "1.0.2",
+    "Author": "nebbyJammin",
+    "Website": "https://github.com/nebbyJammin/FlowTyper",
+    "ActionKeyword": "ft"
+  },
+  {
+    "ID": "B8F83948-083D-469D-89DF-3A570F7BF975",
+    "Name": "Herd",
+    "Version": "0.1.2",
+    "Author": "Hermano Cabral",
+    "Website": "https://github.com/hermanocabral/flowlauncher-herd",
+    "ActionKeyword": "herd"
+  },
+  {
+    "ID": "DF2EFA222C4A46F586FBBE815885D306",
+    "Name": "WingetFlow",
+    "Version": "1.1.0",
+    "Author": "gdemazeux",
+    "Website": "https://github.com/gdemazeux/WingetFlow",
+    "ActionKeyword": "wget"
+  }
 ]

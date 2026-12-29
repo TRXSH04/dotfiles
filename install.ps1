@@ -2449,7 +2449,6 @@ function Invoke-DotfilesDoctor {
     if ($expectedMods.Count -eq 0) {
         $expectedMods = @(
             'explorer-details-better-file-sizes',
-            'overhaulded-alt-tab',
             'taskbar-autohide-instant-show',
             'taskbar-tray-system-icon-tweaks',
             'taskbar-volume-control',
@@ -3120,9 +3119,9 @@ try {
             Name           = 'Windhawk'
             Category       = 'Desktop & Launcher'
             Tag            = '[UAC prompt]'
-            Summary        = '10 Windows 11 UI mods (taskbar, explorer, alt-tab, menu)'
+            Summary        = '9 Windows 11 UI mods (taskbar, explorer, settings, menu)'
             Downloads      = @('Windhawk')
-            Configs        = '10 precompiled mods + HKLM settings (auto-installed)'
+            Configs        = '9 precompiled mods + HKLM settings (auto-installed)'
             InstalledState = 'new'
             Selected       = $true
         },

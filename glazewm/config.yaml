@@ -5,6 +5,7 @@ general:
   # script or launching another application.
 
   # Commands to run just before the WM is shutdown.
+  shutdown_commands: ['shell-exec --hide-window taskkill /IM glazetiler.exe /F']
 
   # Commands to run after the WM config is reloaded.
   config_reload_commands: []
@@ -69,7 +70,7 @@ window_effects:
     # Change the corner style of the window's frame.
     # ** Exclusive to Windows 11 due to API limitations.
     corner_style:
-      enabled: true # original: false
+      enabled: false # Win11 rounds corners natively; avoids redundant DWM calls
       # Allowed values: 'square', 'rounded', 'small_rounded'.
       style: 'rounded' # original: 'square'
 
@@ -88,10 +89,10 @@ window_effects:
     hide_title_bar:
       enabled: false
     corner_style:
-      enabled: true # original: false
+      enabled: false # Win11 rounds corners natively
       style: 'rounded' # original: 'square'
     transparency:
-      enabled: true # original: false
+      enabled: false # disabled for DWM smoothness (avoids WS_EX_LAYERED overhead); was 94%
       opacity: '94%' # original: '0%'
 
 window_behavior:
@@ -132,10 +133,7 @@ workspaces:
 window_rules:
   - commands: ['ignore']
     match:
-      # Ignores any Zebar windows.
-      - window_process: { equals: 'zebar' }
-
-      # Ignores picture-in-picture windows for browsers.
+      # Ignore picture-in-picture windows for browsers.
       - window_title: { regex: '[Pp]icture.in.[Pp]icture' }
         window_class: { regex: 'Chrome_WidgetWin_1|MozillaDialogClass' }
 
@@ -159,12 +157,20 @@ window_rules:
       - window_process: { equals: 'Flow.Launcher' }
       - window_process: { regex: '^yasb' }
 
+      # Ignore Windows shell & screenshot overlays so popups never trigger layout reflows.
+      - window_process: { equals: 'ScreenClippingHost' }
+      - window_process: { equals: 'SearchHost' }
+      - window_process: { equals: 'StartMenuExperienceHost' }
+      - window_process: { equals: 'ShellExperienceHost' }
+      - window_process: { equals: 'LockApp' }
+      - window_process: { equals: 'PickerHost' }
+      - window_process: { equals: 'CredentialUIBroker' }
+
   # Float utility apps and dialogs centered so they don't break tiling layouts.
   - commands: ['set-floating --centered']
     match:
       - window_process: { equals: 'CalculatorApp' }
       - window_process: { equals: 'SnippingTool' }
-      - window_process: { equals: 'ScreenClippingHost' }
       - window_process: { equals: 'Taskmgr' }
       - window_process: { equals: 'argus' }
       - window_process: { equals: 'Everything' }
