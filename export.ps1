@@ -561,6 +561,9 @@ if (Test-Path -LiteralPath $spicetifySrc) {
     if (Test-Path -LiteralPath $iniSrc) {
         $iniContent = Read-Utf8Text -Path $iniSrc
         $iniContent = Replace-AppDataPaths -Content $iniContent
+        if (Test-Path -LiteralPath (Join-Path $spicetifySrc 'Themes\Hazy')) {
+            $iniContent = [regex]::Replace($iniContent, '(?m)^current_theme\s*=\s*(marketplace)?\s*$', 'current_theme          = Hazy')
+        }
         $iniContent = [regex]::Replace($iniContent, '(?m)^version\s*=.*$', 'version = ')
         $iniContent = [regex]::Replace($iniContent, '(?m)^with\s*=.*$', 'with    = ')
         Write-Utf8NoBom -Path (Join-Path $spicetifyDst 'config-xpui.ini') -Content $iniContent

@@ -432,9 +432,14 @@ function Find-SpicetifyExe {
     if ($null -ne $cmd -and -not [string]::IsNullOrWhiteSpace($cmd.Source)) {
         return $cmd.Source
     }
-    $fallback = Join-Path $env:LOCALAPPDATA 'spicetify\spicetify.exe'
-    if (Test-Path -LiteralPath $fallback) {
-        return $fallback
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'spicetify\spicetify.exe'),
+        (Join-Path $UserProfile 'spicetify-cli\spicetify.exe')
+    )
+    foreach ($p in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($p) -and (Test-Path -LiteralPath $p)) {
+            return $p
+        }
     }
     return $null
 }
@@ -898,13 +903,14 @@ function Install-WingetPackage {
     param(
         [Parameter(Mandatory = $true)][string]$Id,
         [Parameter(Mandatory = $true)][string]$Label,
-        [System.Collections.ArrayList]$Summary
+        [System.Collections.ArrayList]$Summary,
+        [switch]$SkipInstalledCheck
     )
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         [void]$Summary.Add("[WARN] winget not found; skipped installing $Label ($Id).")
         return
     }
-    if (Test-WingetPackageInstalled -Id $Id) {
+    if ((-not $SkipInstalledCheck) -and (Test-WingetPackageInstalled -Id $Id)) {
         Write-Host "  [SKIP] $Label is already installed." -ForegroundColor DarkGray
         [void]$Summary.Add("[SKIP] $Label already installed.")
         return
@@ -1061,13 +1067,23 @@ function Install-FlowLauncherPlugins {
 }
 
 function Install-SpicetifyCli {
-    param([System.Collections.ArrayList]$Summary)
+    param(
+        [System.Collections.ArrayList]$Summary,
+        [switch]$SkipUserPathUpdate
+    )
+    $spInstallDir = Join-Path $env:LOCALAPPDATA 'spicetify'
+    $spExeDst = Join-Path $spInstallDir 'spicetify.exe'
     $marketplaceDir = Join-Path $AppData 'spicetify\CustomApps\marketplace'
+    $marketplaceManifest = Join-Path $marketplaceDir 'manifest.json'
     $marketplaceThemeDir = Join-Path $AppData 'spicetify\Themes\marketplace'
-    $hasMarketplace = (Test-Path -LiteralPath $marketplaceDir) -and (Test-Path -LiteralPath $marketplaceThemeDir)
-    if (($null -ne (Find-SpicetifyExe)) -and $hasMarketplace) {
-        Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
-        [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
+    $marketplaceThemeIni = Join-Path $marketplaceThemeDir 'color.ini'
+
+    $hasCli = $null -ne (Find-SpicetifyExe)
+    $hasMarketplace = (Test-Path -LiteralPath $marketplaceManifest) -and (Test-Path -LiteralPath $marketplaceThemeIni)
+
+    if ($hasCli -and $hasMarketplace) {
+        Write-Host "  [SKIP] Spicetify CLI and Marketplace are already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] Spicetify CLI and Marketplace already installed.")
         return
     }
     if (Test-IsAdmin) {
@@ -1075,42 +1091,96 @@ function Install-SpicetifyCli {
         [void]$Summary.Add("[WARN] Spicetify CLI/Marketplace install skipped (running as Administrator).")
         return
     }
-    if ($null -ne (Find-SpicetifyExe)) {
-        Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
-        [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
-        if (-not $hasMarketplace) {
-            Write-Host "  [INSTALL] Installing Spicetify Marketplace..." -ForegroundColor Cyan
-            $origPref = $ErrorActionPreference
-            $ErrorActionPreference = 'Continue'
-            try {
-                [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-                Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.ps1' | Invoke-Expression
-                [void]$Summary.Add("[OK] Installed Spicetify Marketplace.")
-            } catch {
-                Write-Warning "Spicetify Marketplace installation encountered an error: $($_.Exception.Message)"
-                [void]$Summary.Add("[WARN] Spicetify Marketplace install error: $($_.Exception.Message)")
-            } finally {
-                $ErrorActionPreference = $origPref
+
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+    if (-not $hasCli) {
+        $guid = [guid]::NewGuid().ToString('N')
+        $tmpZip = Join-Path $env:TEMP "spicetify-cli-$guid.zip"
+        try {
+            Write-Host "  [INSTALL] Downloading latest Spicetify CLI from GitHub..." -ForegroundColor Cyan
+            $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/spicetify/cli/releases/latest' -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+            $archPattern = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { '*windows-arm64.zip' } else { '*windows-x64.zip' }
+            $asset = @($rel.assets | Where-Object { $_.name -like $archPattern }) | Select-Object -First 1
+            if ($null -eq $asset -or [string]::IsNullOrWhiteSpace($asset.browser_download_url)) {
+                throw "No matching Windows ZIP asset found ($archPattern) in release $($rel.tag_name)."
+            }
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmpZip -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+            Ensure-Dir -Path $spInstallDir
+            Expand-Archive -LiteralPath $tmpZip -DestinationPath $spInstallDir -Force
+            if (-not (Test-Path -LiteralPath $spExeDst)) {
+                $nestedExe = Get-ChildItem -LiteralPath $spInstallDir -Recurse -File -Filter 'spicetify.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($null -ne $nestedExe) {
+                    Copy-DirContentsSafe -SourceDir $nestedExe.DirectoryName -DestinationDir $spInstallDir
+                }
+            }
+            if (-not (Test-Path -LiteralPath $spExeDst)) {
+                throw "spicetify.exe was not found after extracting $($asset.name)."
+            }
+            if (-not $SkipUserPathUpdate) {
+                $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+                $userEntries = @()
+                if (-not [string]::IsNullOrWhiteSpace($userPath)) {
+                    $userEntries = @($userPath -split ';' | ForEach-Object { $_.Trim().TrimEnd('\') } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+                }
+                $spNorm = $spInstallDir.TrimEnd('\')
+                $alreadyOnPath = @($userEntries | Where-Object { $_ -ieq $spNorm }).Count -gt 0
+                if (-not $alreadyOnPath) {
+                    $newUserPath = if ($userEntries.Count -gt 0) { ($userEntries -join ';') + ';' + $spNorm } else { $spNorm }
+                    [Environment]::SetEnvironmentVariable('Path', $newUserPath, 'User')
+                }
+                Refresh-SessionPath
+            }
+            Write-Host "  [OK] Installed Spicetify CLI ($($rel.tag_name)) -> $spInstallDir" -ForegroundColor Green
+            [void]$Summary.Add("[OK] Installed Spicetify CLI ($($rel.tag_name)).")
+        } catch {
+            Write-Warning "Spicetify CLI installation encountered an error: $($_.Exception.Message)"
+            [void]$Summary.Add("[WARN] Spicetify CLI install error: $($_.Exception.Message)")
+        } finally {
+            if (Test-Path -LiteralPath $tmpZip) {
+                Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue
             }
         }
-        return
+    } else {
+        Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
     }
-    Write-Host "  [INSTALL] Installing Spicetify CLI and Marketplace..." -ForegroundColor Cyan
-    $origPref = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/cli/main/install.ps1' | Invoke-Expression
-        Refresh-SessionPath
-        if (-not ((Test-Path -LiteralPath $marketplaceDir) -and (Test-Path -LiteralPath $marketplaceThemeDir))) {
-            Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/spicetify/marketplace/main/resources/install.ps1' | Invoke-Expression
+
+    if (-not $hasMarketplace) {
+        $guid = [guid]::NewGuid().ToString('N')
+        $tmpZip = Join-Path $env:TEMP "spicetify-mp-$guid.zip"
+        $tmpDir = Join-Path $env:TEMP "spicetify-mp-$guid"
+        try {
+            Write-Host "  [INSTALL] Downloading latest Spicetify Marketplace..." -ForegroundColor Cyan
+            Invoke-WebRequest -Uri 'https://github.com/spicetify/marketplace/releases/latest/download/marketplace.zip' -OutFile $tmpZip -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+            Expand-Archive -LiteralPath $tmpZip -DestinationPath $tmpDir -Force
+            $manifestFile = Get-ChildItem -LiteralPath $tmpDir -Recurse -File -Filter 'manifest.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $manifestFile) {
+                throw "manifest.json not found in marketplace.zip."
+            }
+            if (Test-Path -LiteralPath $marketplaceDir) {
+                Remove-Item -LiteralPath $marketplaceDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Copy-DirContentsSafe -SourceDir $manifestFile.DirectoryName -DestinationDir $marketplaceDir
+            if (-not (Test-Path -LiteralPath $marketplaceThemeIni)) {
+                Write-Utf8NoBom -Path $marketplaceThemeIni -Content "[Marketplace]`r`n"
+            }
+            Write-Host "  [OK] Installed Spicetify Marketplace -> $marketplaceDir" -ForegroundColor Green
+            [void]$Summary.Add("[OK] Installed Spicetify Marketplace.")
+        } catch {
+            Write-Warning "Spicetify Marketplace installation encountered an error: $($_.Exception.Message)"
+            [void]$Summary.Add("[WARN] Spicetify Marketplace install error: $($_.Exception.Message)")
+        } finally {
+            if (Test-Path -LiteralPath $tmpZip) {
+                Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path -LiteralPath $tmpDir) {
+                Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
-        [void]$Summary.Add("[OK] Installed Spicetify CLI and Marketplace.")
-    } catch {
-        Write-Warning "Spicetify installation encountered an error: $($_.Exception.Message)"
-        [void]$Summary.Add("[WARN] Spicetify install error: $($_.Exception.Message)")
-    } finally {
-        $ErrorActionPreference = $origPref
+    } else {
+        Write-Host "  [SKIP] Spicetify Marketplace is already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] Spicetify Marketplace already installed.")
     }
 }
 
@@ -1709,7 +1779,8 @@ function Test-ComponentInstalledQuick {
         'spicetify' {
             $spOk = ($null -ne (Find-SpicetifyExe)) -and
                     (Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Spotify.exe')) -and
-                    (Test-Path -LiteralPath (Join-Path $AppData 'spicetify\CustomApps\marketplace'))
+                    (Test-Path -LiteralPath (Join-Path $AppData 'spicetify\CustomApps\marketplace\manifest.json')) -and
+                    (Test-Path -LiteralPath (Join-Path $AppData 'spicetify\Themes\Hazy\user.css'))
             if ($spOk) { return 'installed' }
             return 'new'
         }
@@ -2200,7 +2271,8 @@ function Show-InteractiveMenu {
                 $statusMsg = 'Selected all components + downloads ON'
             } elseif ($chLower -eq 'n') {
                 foreach ($item in $Items) { $item.Selected = $false }
-                $statusMsg = 'Cleared all components (press [d] to toggle downloads)'
+                $dlStateWord = if ($InstallAppsFlag.Value) { 'ON' } else { 'OFF' }
+                $statusMsg = "Cleared all components (downloads: $dlStateWord; [d] to toggle)"
             } elseif ($k -eq [ConsoleKey]::Enter) {
                 $selCount = @($Items | Where-Object { $_.Selected }).Count
                 if ($selCount -eq 0) {
@@ -2518,10 +2590,20 @@ function Invoke-DotfilesDoctor {
     Write-Host "  Apps & Extras (optional)" -ForegroundColor Cyan
     $spicetifyExe = Find-SpicetifyExe
     $spotifyExe = Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Spotify.exe')
-    if ($spicetifyExe -and $spotifyExe) {
-        & $record 'OK' 'Spicetify' 'CLI + Spotify website exe installed' ''
-    } elseif ($spicetifyExe -or $spotifyExe) {
-        & $record 'WARN' 'Spicetify' 'partial install (needs both Spotify .exe and Spicetify)' 'Run: .\install.ps1 -Only spicetify'
+    $storeSpotifyPkg = Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue
+    $hasMpManifest = Test-Path -LiteralPath (Join-Path $AppData 'spicetify\CustomApps\marketplace\manifest.json')
+    $hasHazyCss = Test-Path -LiteralPath (Join-Path $AppData 'spicetify\Themes\Hazy\user.css')
+    if (($null -ne $storeSpotifyPkg) -and (-not $spotifyExe)) {
+        & $record 'WARN' 'Spicetify' 'Microsoft Store Spotify detected (unsupported)' 'Get-AppxPackage *SpotifyAB.SpotifyMusic* | Remove-AppxPackage; winget install --id Spotify.Spotify -e'
+    } elseif ($spicetifyExe -and $spotifyExe -and $hasMpManifest -and $hasHazyCss) {
+        & $record 'OK' 'Spicetify' 'CLI, Marketplace, Hazy & Spotify website exe ready' ''
+    } elseif ($spicetifyExe -or $spotifyExe -or $hasMpManifest -or $hasHazyCss) {
+        $spMissing = New-Object System.Collections.Generic.List[string]
+        if (-not $spotifyExe) { [void]$spMissing.Add('Spotify .exe') }
+        if (-not $spicetifyExe) { [void]$spMissing.Add('CLI') }
+        if (-not $hasMpManifest) { [void]$spMissing.Add('Marketplace') }
+        if (-not $hasHazyCss) { [void]$spMissing.Add('Hazy theme') }
+        & $record 'WARN' 'Spicetify' ("missing: " + ($spMissing -join ', ')) 'Run: .\install.ps1 -Only spicetify'
     } else {
         & $record 'OPT' 'Spicetify' 'not installed (optional)' ''
     }
@@ -3328,12 +3410,21 @@ try {
             $spotifyExe = Join-Path $AppData 'Spotify\Spotify.exe'
             if ($null -ne $storeSpotify) {
                 Write-Warning "Microsoft Store version of Spotify detected (SpotifyAB.SpotifyMusic). Spicetify does NOT support the Store version -- please uninstall it and use the website version."
-                if ((-not (Test-Path -LiteralPath $spotifyExe)) -and (-not $nonInteractive) -and (-not (Test-IsAdmin))) {
-                    $rmAns = Read-Host "  Remove Microsoft Store Spotify now so the website version can install? (y/N)"
-                    if ((-not [string]::IsNullOrWhiteSpace($rmAns)) -and ($rmAns.Trim().ToLowerInvariant() -eq 'y')) {
+                if (-not (Test-IsAdmin)) {
+                    $doRemoveStore = $false
+                    if (-not $nonInteractive) {
+                        $rmAns = Read-Host "  Remove Microsoft Store Spotify now so the website version can install? (Y/n)"
+                        $rmTrim = if ($null -ne $rmAns) { $rmAns.Trim().ToLowerInvariant() } else { '' }
+                        $doRemoveStore = ($rmTrim -eq '') -or ($rmTrim -eq 'y') -or ($rmTrim -eq 'yes')
+                    } elseif ((-not $All) -and (-not (Test-Path -LiteralPath $spotifyExe))) {
+                        $doRemoveStore = $true
+                        Write-Host "  [INFO] Removing Microsoft Store Spotify so website Spotify can install..." -ForegroundColor Cyan
+                    }
+                    if ($doRemoveStore) {
                         try {
                             Stop-Process -Name 'Spotify' -Force -ErrorAction SilentlyContinue
                             Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction Stop
+                            Start-Sleep -Milliseconds 800
                             $storeSpotify = Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue
                             if ($null -eq $storeSpotify) {
                                 Write-Host "  [OK] Removed Microsoft Store Spotify." -ForegroundColor Green
@@ -3361,7 +3452,13 @@ try {
                     Write-Host "  [SKIP] Spotify (Website .exe) installer cannot run as Administrator (run in a normal terminal)." -ForegroundColor Yellow
                     [void]$summary.Add("[INFO] Spotify (Website .exe) cannot install as Administrator; run 'winget install --id Spotify.Spotify -e' in a normal terminal.")
                 } else {
-                    Install-WingetPackage -Id 'Spotify.Spotify' -Label 'Spotify (Website .exe)' -Summary $summary
+                    Install-WingetPackage -Id 'Spotify.Spotify' -Label 'Spotify (Website .exe)' -Summary $summary -SkipInstalledCheck
+                    if (-not (Test-Path -LiteralPath $spotifyExe)) {
+                        for ($spWait = 0; $spWait -lt 30; $spWait++) {
+                            Start-Sleep -Milliseconds 500
+                            if (Test-Path -LiteralPath $spotifyExe) { break }
+                        }
+                    }
                 }
             } else {
                 Write-Host "  [SKIP] Spotify (Website .exe) is already installed." -ForegroundColor DarkGray
@@ -3920,24 +4017,76 @@ try {
                 Copy-Item -Path (Join-Path $hazySrc '*') -Destination $hazyDst -Recurse -Force
             }
 
+            $mpManifestPath = Join-Path $spDstDir 'CustomApps\marketplace\manifest.json'
+            $mpThemeIniPath = Join-Path $spDstDir 'Themes\marketplace\color.ini'
+            if ((Test-Path -LiteralPath $mpManifestPath) -and (-not (Test-Path -LiteralPath $mpThemeIniPath))) {
+                Write-Utf8NoBom -Path $mpThemeIniPath -Content "[Marketplace]`r`n"
+            }
+
             Write-Host "  [OK] Spicetify -> $spDstDir" -ForegroundColor Green
             [void]$summary.Add("[OK] Spicetify config-xpui.ini and Hazy theme deployed to $spDstDir")
 
             $spicetifyExe = Find-SpicetifyExe
+            $spotifyExePath = Join-Path $AppData 'Spotify\Spotify.exe'
             $spotifyPrefs = Join-Path $AppData 'Spotify\prefs'
+            $hasWebsiteSpotify = Test-Path -LiteralPath $spotifyExePath
+            $hasStoreSpotify = $null -ne (Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue)
+
+            if (($null -ne $spicetifyExe) -and (-not $isAdmin) -and $hasWebsiteSpotify -and (-not (Test-Path -LiteralPath $spotifyPrefs))) {
+                Write-Host "  [INFO] Spotify needs to launch & sign in once to create 'prefs' before Spicetify can patch it." -ForegroundColor Yellow
+                if (-not $nonInteractive) {
+                    $launchAns = Read-Host "  Launch Spotify now and wait for sign-in so Spicetify applies automatically? (Y/n)"
+                    $launchTrim = if ($null -ne $launchAns) { $launchAns.Trim().ToLowerInvariant() } else { '' }
+                    if (($launchTrim -eq '') -or ($launchTrim -eq 'y') -or ($launchTrim -eq 'yes')) {
+                        try {
+                            Start-Process -FilePath $spotifyExePath | Out-Null
+                            Write-Host "  [WAIT] Sign into Spotify... waiting for prefs (press any key to skip waiting)." -ForegroundColor Cyan
+                            $waitStart = Get-Date
+                            while (((Get-Date) - $waitStart).TotalSeconds -lt 180) {
+                                if ((Test-Path -LiteralPath $spotifyPrefs) -and ((Get-Item -LiteralPath $spotifyPrefs -ErrorAction SilentlyContinue).Length -gt 0)) {
+                                    Start-Sleep -Seconds 2
+                                    Write-Host "  [OK] Detected Spotify sign-in (prefs created)." -ForegroundColor Green
+                                    break
+                                }
+                                $skipWait = $false
+                                try {
+                                    if ([Console]::KeyAvailable) {
+                                        $null = [Console]::ReadKey($true)
+                                        $skipWait = $true
+                                    }
+                                } catch { }
+                                if ($skipWait) {
+                                    Write-Host "  [INFO] Skipped waiting for Spotify sign-in." -ForegroundColor DarkGray
+                                    break
+                                }
+                                Start-Sleep -Milliseconds 500
+                            }
+                        } catch {
+                            Write-Warning "Could not launch Spotify automatically: $($_.Exception.Message)"
+                        }
+                    }
+                }
+            }
+
+            $hasUnpatchedXpui = Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Apps\xpui.spa')
             $hasSpBackupFile = Test-Path -LiteralPath (Join-Path $spDstDir 'Backup\xpui.spa')
             $hasBackupVersion = -not [string]::IsNullOrWhiteSpace($preservedVer)
-            if ($hasSpBackupFile -and $hasBackupVersion) {
+            $needClearFirst = $false
+            if ($hasUnpatchedXpui) {
+                $needClearFirst = $hasSpBackupFile
+                $spArgs = @('backup', 'apply')
+                $spCmdLabel = if ($needClearFirst) { 'spicetify clear && spicetify backup apply' } else { 'spicetify backup apply' }
+            } elseif ($hasSpBackupFile -and $hasBackupVersion) {
                 $spArgs = @('apply')
-            } elseif ($hasSpBackupFile -and -not $hasBackupVersion) {
+                $spCmdLabel = 'spicetify apply'
+            } elseif ($hasSpBackupFile) {
                 $spArgs = @('restore', 'backup', 'apply')
+                $spCmdLabel = 'spicetify restore backup apply'
             } else {
                 $spArgs = @('backup', 'apply')
+                $spCmdLabel = 'spicetify backup apply'
             }
-            $spCmdLabel = "spicetify $($spArgs -join ' ')"
             $spicetifyApplied = $false
-            $hasWebsiteSpotify = Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Spotify.exe')
-            $hasStoreSpotify = $null -ne (Get-AppxPackage -Name 'SpotifyAB.SpotifyMusic' -ErrorAction SilentlyContinue)
             if (-not $hasWebsiteSpotify) {
                 if ($hasStoreSpotify) {
                     Add-NextStep -List $nextSteps -Title 'Replace Microsoft Store Spotify with website version' -Detail 'Spicetify only supports the website .exe. Run this in a normal PowerShell window to swap it:' -Command 'Get-AppxPackage *SpotifyAB.SpotifyMusic* | Remove-AppxPackage; winget install --id Spotify.Spotify -e'
@@ -3963,6 +4112,9 @@ try {
                         $prev = $ErrorActionPreference
                         $ErrorActionPreference = 'Continue'
                         try {
+                            if ($needClearFirst) {
+                                & $spicetifyExe clear
+                            }
                             & $spicetifyExe @spArgs
                             $spCode = $LASTEXITCODE
                             if (($spCode -ne 0) -and ($spArgs.Count -eq 1) -and ($spArgs[0] -eq 'apply')) {
@@ -3974,7 +4126,8 @@ try {
                             }
                             if ($spCode -eq 0) {
                                 $spicetifyApplied = $true
-                                [void]$summary.Add("[OK] Executed '$spCmdLabel'.")
+                                Write-Host "  [OK] Spicetify applied (Hazy theme + Marketplace)." -ForegroundColor Green
+                                [void]$summary.Add("[OK] Spicetify applied (Hazy theme + Marketplace).")
                             } else {
                                 [void]$summary.Add("[WARN] '$spCmdLabel' exited with code $spCode.")
                             }
@@ -3990,9 +4143,9 @@ try {
                     }
                 }
             } elseif ($isAdmin) {
-                Add-NextStep -List $nextSteps -Title 'Install Spicetify in a normal (non-Admin) terminal' -Detail 'Spicetify CLI warns/aborts in Admin mode. Open a regular PowerShell window and run:' -Command 'iwr -useb https://raw.githubusercontent.com/spicetify/cli/main/install.ps1 | iex'
+                Add-NextStep -List $nextSteps -Title 'Install Spicetify in a normal (non-Admin) terminal' -Detail 'Spicetify CLI warns/aborts in Admin mode. Open a regular PowerShell window and run:' -Command '.\install.ps1 -Only spicetify'
             } else {
-                Add-NextStep -List $nextSteps -Title 'Install & apply Spicetify' -Detail 'Install Spicetify CLI, sign into the website version of Spotify once, then run:' -Command $spCmdLabel
+                Add-NextStep -List $nextSteps -Title 'Install & apply Spicetify' -Detail 'Re-run Spicetify setup in a normal PowerShell window after signing into Spotify:' -Command '.\install.ps1 -Only spicetify'
             }
         }
     }
