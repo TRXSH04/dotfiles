@@ -921,6 +921,9 @@ function Install-WingetPackage {
         } elseif ($wgCode -eq -1978335189) {
             Write-Host "  [SKIP] $Label is already installed and up to date." -ForegroundColor DarkGray
             [void]$Summary.Add("[SKIP] $Label already installed (up to date).")
+        } elseif ($wgCode -eq -1978335146) {
+            Write-Host "  [SKIP] $Label installer cannot run as Administrator (run 'winget install --id $Id -e' in a normal terminal)." -ForegroundColor Yellow
+            [void]$Summary.Add("[INFO] $Label cannot run as Administrator; run 'winget install --id $Id -e' in a non-admin terminal.")
         } elseif ($wgCode -eq -1978335107) {
             Write-Host "  [RETRY] Retrying $Label with --scope machine..." -ForegroundColor Yellow
             winget install --id $Id -e --scope machine --accept-source-agreements --accept-package-agreements
@@ -931,6 +934,9 @@ function Install-WingetPackage {
             } elseif ($wgCode -eq -1978335189) {
                 Write-Host "  [SKIP] $Label is already installed and up to date." -ForegroundColor DarkGray
                 [void]$Summary.Add("[SKIP] $Label already installed (up to date).")
+            } elseif ($wgCode -eq -1978335146) {
+                Write-Host "  [SKIP] $Label installer cannot run as Administrator (run 'winget install --id $Id -e' in a normal terminal)." -ForegroundColor Yellow
+                [void]$Summary.Add("[INFO] $Label cannot run as Administrator; run 'winget install --id $Id -e' in a non-admin terminal.")
             } elseif ($wgCode -eq -1978335107) {
                 [void]$Summary.Add("[INFO] $Label is user-scoped; run 'winget install --id $Id -e' in a non-admin terminal.")
             } else {
@@ -1057,6 +1063,11 @@ function Install-FlowLauncherPlugins {
 function Install-SpicetifyCli {
     param([System.Collections.ArrayList]$Summary)
     $marketplaceDir = Join-Path $AppData 'spicetify\CustomApps\marketplace'
+    if (($null -ne (Find-SpicetifyExe)) -and (Test-Path -LiteralPath $marketplaceDir)) {
+        Write-Host "  [SKIP] Spicetify CLI is already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] Spicetify CLI already installed.")
+        return
+    }
     if (Test-IsAdmin) {
         Write-Host "  [SKIP] Spicetify CLI/Marketplace install skipped while running as Administrator (run in a normal terminal)." -ForegroundColor Yellow
         [void]$Summary.Add("[WARN] Spicetify CLI/Marketplace install skipped (running as Administrator).")
@@ -1529,7 +1540,8 @@ $res.windhawkErrors = $whErrors.ToArray()
 
     try {
         if ($IsAdmin) {
-            & $workerPath -ConfigPath $configPath
+            $workerSb = [scriptblock]::Create($workerCode)
+            & $workerSb -ConfigPath $configPath
         } else {
             Write-Host "  [UAC] Requesting Administrator permission to install Windhawk mods & system services..." -ForegroundColor Yellow
             try {
@@ -2253,12 +2265,14 @@ function Invoke-DotfilesDoctor {
             $ErrorActionPreference = $prevErr
         }
     }
-    if ($yasbInstalled -and $yasbCfg -and $hasPyQt6) {
+    $needsPyQt6 = Test-AntigravityInstalled
+    if ($yasbInstalled -and $yasbCfg -and ($hasPyQt6 -or -not $needsPyQt6)) {
         $yasbAuto = Test-RunStartupRegistered -Name 'YASB'
+        $yasbDetail = if ($hasPyQt6) { 'installed, config present, PyQt6 ready' } else { 'installed, config present' }
         if ($yasbAuto) {
-            & $record 'OK' 'YASB' 'installed, config present, PyQt6 ready (autostart)' ''
+            & $record 'OK' 'YASB' "$yasbDetail (autostart)" ''
         } else {
-            & $record 'WARN' 'YASB' 'installed, config present, PyQt6 ready (no autostart)' 'Run: .\install.ps1 -Only yasb -SkipApps'
+            & $record 'WARN' 'YASB' "$yasbDetail (no autostart)" 'Run: .\install.ps1 -Only yasb -SkipApps'
         }
     } elseif ($yasbInstalled -and $yasbCfg) {
         & $record 'WARN' 'YASB' 'installed, PyQt6 missing (needed for agy popup)' 'Run: pip install PyQt6'
@@ -3166,7 +3180,11 @@ try {
         }
         if ($selectedKeys -contains 'yasb') {
             Install-WingetPackage -Id 'AmN.yasb' -Label 'YASB' -Summary $summary
-            Install-PyQt6 -Summary $summary
+            if (($selectedKeys -contains 'antigravity') -or (Test-AntigravityInstalled)) {
+                Install-PyQt6 -Summary $summary
+            } else {
+                Write-Host "  [SKIP] Python/PyQt6 not needed (Antigravity not selected/installed)." -ForegroundColor DarkGray
+            }
         }
         if ($selectedKeys -contains 'flow-launcher') {
             Install-WingetPackage -Id 'Flow-Launcher.Flow-Launcher' -Label 'Flow Launcher' -Summary $summary
@@ -3214,7 +3232,12 @@ try {
 
             $spotifyExe = Join-Path $AppData 'Spotify\Spotify.exe'
             if (-not (Test-Path -LiteralPath $spotifyExe)) {
-                Install-WingetPackage -Id 'Spotify.Spotify' -Label 'Spotify (Website .exe)' -Summary $summary
+                if (Test-IsAdmin) {
+                    Write-Host "  [SKIP] Spotify (Website .exe) installer cannot run as Administrator (run in a normal terminal)." -ForegroundColor Yellow
+                    [void]$summary.Add("[INFO] Spotify (Website .exe) cannot install as Administrator; run 'winget install --id Spotify.Spotify -e' in a normal terminal.")
+                } else {
+                    Install-WingetPackage -Id 'Spotify.Spotify' -Label 'Spotify (Website .exe)' -Summary $summary
+                }
             } else {
                 Write-Host "  [SKIP] Spotify (Website .exe) is already installed." -ForegroundColor DarkGray
                 [void]$summary.Add("[SKIP] Spotify (Website .exe) already installed.")
@@ -3780,6 +3803,9 @@ try {
             }
             $spCmdLabel = "spicetify $($spArgs -join ' ')"
             $spicetifyApplied = $false
+            if ($isAdmin -and -not (Test-Path -LiteralPath (Join-Path $AppData 'Spotify\Spotify.exe'))) {
+                Add-NextStep -List $nextSteps -Title 'Install Spotify (Website .exe) in a normal terminal' -Detail 'Spotify blocks Admin installation. Uninstall Microsoft Store Spotify if present, open a regular PowerShell window, and run:' -Command 'winget install --id Spotify.Spotify -e'
+            }
             if ($null -ne $spicetifyExe) {
                 if ($isAdmin) {
                     Write-Host "  [INFO] Skipping '$spCmdLabel' while running as Administrator (Spicetify blocks admin execution to avoid breaking Spotify permissions)." -ForegroundColor Yellow
