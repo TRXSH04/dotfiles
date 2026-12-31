@@ -6,7 +6,7 @@ function Invoke-DotfilesAppInstalls {
         [Parameter(Mandatory = $true)][array]$SelectedKeys,
         [Parameter(Mandatory = $true)][bool]$NonInteractive,
         [Parameter(Mandatory = $true)][bool]$AllFlag,
-        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$Summary
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.ArrayList]$Summary
     )
     Write-Host "--- Checking / Installing Apps & Fonts ---" -ForegroundColor Cyan
 
@@ -143,8 +143,8 @@ function Invoke-DotfilesDeploy {
         [Parameter(Mandatory = $true)][bool]$WantPrivStartPolicy,
         [Parameter(Mandatory = $true)][string]$CurrentUserSid,
         [object]$PreStartPolicySnap,
-        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$Summary,
-        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$NextSteps
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.ArrayList]$Summary,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.ArrayList]$NextSteps
     )
     $deferredEverythingExe = ''
     $privStartPolicyApplied = $false
