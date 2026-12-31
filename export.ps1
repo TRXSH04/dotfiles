@@ -6,6 +6,7 @@
     Wallpapers, PowerShell + Oh My Posh, Windows Terminal, Zen Browser
     (customizations only), Fastfetch, and btop from the current user profile into
     the repository directory.
+    Shares helpers with install.ps1 via scripts/lib/common.ps1.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 #>
 
@@ -25,199 +26,7 @@ $UserProfileSlash = $UserProfile -replace '\\', '/'
 $AppData = $env:APPDATA.TrimEnd('\')
 $LocalAppData = $env:LOCALAPPDATA.TrimEnd('\')
 
-function Write-Utf8NoBom {
-    param(
-        [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][string]$Content
-    )
-    $dir = Split-Path -Path $Path -Parent
-    if (-not (Test-Path -LiteralPath $dir)) {
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    }
-    [System.IO.File]::WriteAllText($Path, $Content, $Utf8NoBom)
-}
-
-function Read-Utf8Text {
-    param(
-        [Parameter(Mandatory = $true)][string]$Path
-    )
-    return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
-}
-
-function Ensure-Dir {
-    param([Parameter(Mandatory = $true)][string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) {
-        New-Item -ItemType Directory -Path $Path -Force | Out-Null
-    }
-}
-
-function Replace-UserPathsSlash {
-    param([Parameter(Mandatory = $true)][string]$Content)
-
-    $pythonwPattern = '(?i)' + [regex]::Escape($UserProfileSlash) + '/AppData/Local/(?:Programs/)?Python/[^\r\n"''` ]*pythonw\.exe'
-    $result = [regex]::Replace($Content, $pythonwPattern, '{{PYTHONW_PATH}}')
-
-    $genericPythonwPattern = '(?i)[A-Za-z]:/Users/[^/\r\n"''`]+/AppData/Local/(?:Programs/)?Python/[^\r\n"''` ]*pythonw\.exe'
-    $result = [regex]::Replace($result, $genericPythonwPattern, '{{PYTHONW_PATH}}')
-
-    $profilePattern = '(?i)' + [regex]::Escape($UserProfileSlash)
-    $result = [regex]::Replace($result, $profilePattern, '{{USERPROFILE_SLASH}}')
-
-    $localAppDataSlash = $LocalAppData -replace '\\', '/'
-    if ($localAppDataSlash -match '(?i)^[A-Za-z]:/Users/') {
-        $localPattern = '(?i)' + [regex]::Escape($localAppDataSlash)
-        $result = [regex]::Replace($result, $localPattern, '{{USERPROFILE_SLASH}}/AppData/Local')
-    }
-
-    return $result
-}
-
-function Replace-AppDataPaths {
-    param([Parameter(Mandatory = $true)][string]$Content)
-
-    $genericPattern = '(?i)[A-Za-z]:\\Users\\[^\\\r\n]+\\AppData\\Roaming'
-    $result = [regex]::Replace($Content, $genericPattern, '{{APPDATA}}')
-
-    $exactPattern = '(?i)' + [regex]::Escape($AppData)
-    $result = [regex]::Replace($result, $exactPattern, '{{APPDATA}}')
-
-    return $result
-}
-
-function Replace-UserPathsJson {
-    param([Parameter(Mandatory = $true)][string]$Content)
-
-    $userProfileJson = $UserProfile.Replace('\', '\\')
-    $genericPattern = '(?i)[A-Za-z]:\\\\Users\\\\[^\\\\"\r\n]+'
-    $result = [regex]::Replace($Content, $genericPattern, '{{USERPROFILE_JSON}}')
-
-    $exactPattern = '(?i)' + [regex]::Escape($userProfileJson)
-    $result = [regex]::Replace($result, $exactPattern, '{{USERPROFILE_JSON}}')
-
-    return $result
-}
-
-function Find-ZenProfileDir {
-    $zenRoot = Join-Path $AppData 'zen'
-    $profilesIni = Join-Path $zenRoot 'profiles.ini'
-    if (Test-Path -LiteralPath $profilesIni) {
-        $iniLines = [System.IO.File]::ReadAllLines($profilesIni, [System.Text.Encoding]::UTF8)
-        $section = ''
-        $installDefault = $null
-        $profilePath = $null
-        $profileIsRel = $true
-        $profileIsDefault = $false
-        $defaultProfilePath = $null
-        $firstProfilePath = $null
-
-        foreach ($rawLine in $iniLines) {
-            $line = $rawLine.Trim()
-            if ($line -match '^\[(.+)\]$') {
-                if (-not [string]::IsNullOrWhiteSpace($profilePath)) {
-                    $resolvedPath = if ($profileIsRel) {
-                        Join-Path $zenRoot ($profilePath -replace '/', '\')
-                    } else {
-                        $profilePath
-                    }
-                    if ($null -eq $firstProfilePath) {
-                        $firstProfilePath = $resolvedPath
-                    }
-                    if ($profileIsDefault -and $null -eq $defaultProfilePath) {
-                        $defaultProfilePath = $resolvedPath
-                    }
-                }
-                $section = $Matches[1]
-                $profilePath = $null
-                $profileIsRel = $true
-                $profileIsDefault = $false
-                continue
-            }
-            if ($section -like 'Install*' -and $line -match '^Default=(.+)$') {
-                if ($null -eq $installDefault) {
-                    $installDefault = Join-Path $zenRoot ($Matches[1].Trim() -replace '/', '\')
-                }
-            } elseif ($section -like 'Profile*') {
-                if ($line -match '^Path=(.+)$') {
-                    $profilePath = $Matches[1].Trim()
-                } elseif ($line -match '^IsRelative=(\d+)$') {
-                    $profileIsRel = ($Matches[1] -eq '1')
-                } elseif ($line -match '^Default=1$') {
-                    $profileIsDefault = $true
-                }
-            }
-        }
-        if (-not [string]::IsNullOrWhiteSpace($profilePath)) {
-            $resolvedPath = if ($profileIsRel) {
-                Join-Path $zenRoot ($profilePath -replace '/', '\')
-            } else {
-                $profilePath
-            }
-            if ($null -eq $firstProfilePath) {
-                $firstProfilePath = $resolvedPath
-            }
-            if ($profileIsDefault -and $null -eq $defaultProfilePath) {
-                $defaultProfilePath = $resolvedPath
-            }
-        }
-
-        if ($null -ne $installDefault -and (Test-Path -LiteralPath $installDefault)) {
-            return $installDefault
-        }
-        if ($null -ne $defaultProfilePath -and (Test-Path -LiteralPath (Join-Path $defaultProfilePath 'prefs.js'))) {
-            return $defaultProfilePath
-        }
-        if ($null -ne $firstProfilePath -and (Test-Path -LiteralPath (Join-Path $firstProfilePath 'prefs.js'))) {
-            return $firstProfilePath
-        }
-    }
-
-    $profilesDir = Join-Path $zenRoot 'Profiles'
-    if (Test-Path -LiteralPath $profilesDir) {
-        $withPrefs = @(Get-ChildItem -LiteralPath $profilesDir -Directory -ErrorAction SilentlyContinue |
-            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'prefs.js') } |
-            Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'prefs.js')).LastWriteTime } -Descending)
-        if ($withPrefs.Count -gt 0) {
-            return $withPrefs[0].FullName
-        }
-        $fallback = Get-ChildItem -LiteralPath $profilesDir -Directory -Filter '*.Default*' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($null -ne $fallback) {
-            return $fallback.FullName
-        }
-        $anyProfile = Get-ChildItem -LiteralPath $profilesDir -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($null -ne $anyProfile) {
-            return $anyProfile.FullName
-        }
-    }
-    return $null
-}
-
-function Find-BtopConfigFile {
-    $candidates = @(
-        (Join-Path $UserProfile 'scoop\persist\btop\btop.conf'),
-        (Join-Path $UserProfile 'scoop\apps\btop\current\btop.conf'),
-        (Join-Path $UserProfile '.config\btop\btop.conf')
-    )
-    foreach ($p in $candidates) {
-        if (Test-Path -LiteralPath $p) {
-            return $p
-        }
-    }
-    $wingetRoots = @(
-        (Join-Path $LocalAppData 'Microsoft\WinGet\Packages'),
-        (Join-Path $env:ProgramFiles 'WinGet\Packages')
-    )
-    foreach ($wingetPkgs in $wingetRoots) {
-        if (-not [string]::IsNullOrWhiteSpace($wingetPkgs) -and (Test-Path -LiteralPath $wingetPkgs)) {
-            $match = Get-ChildItem -LiteralPath $wingetPkgs -Directory -Filter 'aristocratos.btop4win*' -ErrorAction SilentlyContinue |
-                ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Filter 'btop.conf' -ErrorAction SilentlyContinue } |
-                Select-Object -First 1
-            if ($null -ne $match) {
-                return $match.FullName
-            }
-        }
-    }
-    return $null
-}
+. (Join-Path $RepoRoot 'scripts\lib\common.ps1')
 
 Write-Host "Exporting configs from $UserProfile to $RepoRoot ..." -ForegroundColor Cyan
 
@@ -276,11 +85,7 @@ if (Test-Path -LiteralPath $yasbSrc) {
 # ==============================================================================
 $flowSrc = Join-Path $AppData 'FlowLauncher'
 $flowDst = Join-Path $RepoRoot 'flow-launcher'
-$excludedFlowPlugins = @(
-    'Flow.GeminiActions',
-    'AI Assistant for Gemini',
-    'Flow.Launcher.Plugin.Todos'
-)
+$excludedFlowPlugins = @(Get-ExcludedFlowPlugins)
 
 if (Test-Path -LiteralPath $flowSrc) {
     $flowSettingsDst = Join-Path $flowDst 'Settings'
@@ -360,14 +165,7 @@ if (Test-Path -LiteralPath $flowSrc) {
                     $rawJson = $progObj | ConvertTo-Json -Depth 20
                 } elseif ($dir.Name -eq 'Flow.Launcher.Plugin.Explorer' -and $jf.Name -eq 'Settings.json') {
                     $expObj = $rawJson | ConvertFrom-Json
-                    foreach ($pair in @(
-                        @{ Name = 'IndexSearchEngine'; Value = 0 },
-                        @{ Name = 'PathEnumerationEngine'; Value = 1 },
-                        @{ Name = 'ContentSearchEngine'; Value = 1 },
-                        @{ Name = 'EverythingEnabled'; Value = $true },
-                        @{ Name = 'WarnWindowsSearchServiceOff'; Value = $true },
-                        @{ Name = 'EverythingInstalledPath'; Value = $null }
-                    )) {
+                    foreach ($pair in (Get-FlowExplorerSettingsSpec -EverythingInstalledPath $null)) {
                         if ($expObj.PSObject.Properties[$pair.Name]) {
                             $expObj.$($pair.Name) = $pair.Value
                         } else {
@@ -382,16 +180,23 @@ if (Test-Path -LiteralPath $flowSrc) {
         }
     }
 
-    # Export installed third-party plugin manifest (plugins.json)
+    # Export installed third-party plugin manifest (filtering excluded plugins)
     $pluginsManifest = @()
     $srcPluginsDir = Join-Path $flowSrc 'Plugins'
     if (Test-Path -LiteralPath $srcPluginsDir) {
-        $pluginJsonFiles = Get-ChildItem -LiteralPath $srcPluginsDir -Directory |
-            ForEach-Object { Join-Path $_.FullName 'plugin.json' } |
-            Where-Object { Test-Path -LiteralPath $_ }
-
-        foreach ($pj in $pluginJsonFiles) {
+        $pluginDirs = Get-ChildItem -LiteralPath $srcPluginsDir -Directory | Sort-Object Name
+        foreach ($pDir in $pluginDirs) {
+            if ($excludedFlowPlugins -contains $pDir.Name) {
+                continue
+            }
+            $pj = Join-Path $pDir.FullName 'plugin.json'
+            if (-not (Test-Path -LiteralPath $pj)) {
+                continue
+            }
             $meta = (Read-Utf8Text -Path $pj) | ConvertFrom-Json
+            if ($excludedFlowPlugins -contains ([string]$meta.Name)) {
+                continue
+            }
             $pluginsManifest += [ordered]@{
                 ID            = [string]$meta.ID
                 Name          = [string]$meta.Name
@@ -441,6 +246,12 @@ if (Test-Path -LiteralPath $everythingSrc) {
         'connect_history_ports',
         'connect_history_usernames',
         'connect_history_link_types',
+        'folders',
+        'exclude_folders',
+        'filelists',
+        'db_location',
+        'last_export_filename',
+        'last_open_file_list',
         'search'
     )
     foreach ($key in $scrubKeys) {
@@ -613,7 +424,6 @@ if (Test-Path -LiteralPath $wpSrc) {
         Where-Object { $imageExtensions -contains $_.Extension.ToLowerInvariant() } |
         Sort-Object Name)
 
-    # Compute unique destination names (disambiguate stem collisions like wallpaper (10).jpg vs .png)
     $stemGroups = @{}
     foreach ($wp in $wpFiles) {
         $stem = [System.IO.Path]::GetFileNameWithoutExtension($wp.Name)
@@ -639,7 +449,6 @@ if (Test-Path -LiteralPath $wpSrc) {
         [void]$targets.Add([PSCustomObject]@{ Source = $wp; OutName = $outName; Ext = $ext })
     }
 
-    # Remove stale files no longer in ~/Wallpapers
     $existingDst = @(Get-ChildItem -LiteralPath $wpDst -File -ErrorAction SilentlyContinue)
     foreach ($ef in $existingDst) {
         if (-not $validNames.ContainsKey($ef.Name.ToLowerInvariant())) {
@@ -770,6 +579,7 @@ $wtSrc = Join-Path $LocalAppData 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bb
 $wtDst = Join-Path $RepoRoot 'windows-terminal\settings.json'
 if (Test-Path -LiteralPath $wtSrc) {
     $wtContent = Read-Utf8Text -Path $wtSrc
+    $wtContent = Replace-PwshPathJson -Content $wtContent
     $wtContent = Replace-UserPathsJson -Content $wtContent
     Write-Utf8NoBom -Path $wtDst -Content $wtContent
     Write-Host "  [OK] Windows Terminal -> windows-terminal\settings.json" -ForegroundColor Green
@@ -780,7 +590,7 @@ if (Test-Path -LiteralPath $wtSrc) {
 # ==============================================================================
 # 10. Zen Browser (customizations only - no pins, tabs, or personal data)
 # ==============================================================================
-$zenProfile = Find-ZenProfileDir
+$zenProfile = Find-ZenProfileDir -AllowFallback
 $zenDst = Join-Path $RepoRoot 'zen'
 if ($null -ne $zenProfile -and (Test-Path -LiteralPath $zenProfile)) {
     if (Test-Path -LiteralPath $zenDst) {
@@ -791,7 +601,11 @@ if ($null -ne $zenProfile -and (Test-Path -LiteralPath $zenProfile)) {
     $userJsSrc = Join-Path $zenProfile 'user.js'
     if (Test-Path -LiteralPath $userJsSrc) {
         $userJsContent = Read-Utf8Text -Path $userJsSrc
+        # Strip installer-appended banners/sections to prevent duplication on round-trips
+        $userJsContent = [regex]::Replace($userJsContent, '(?m)^// --- Base user\.js ---\r?\n?', '')
+        $userJsContent = [regex]::Replace($userJsContent, '(?m)^// --- Zen UI & Mod Preferences ---[\s\S]*$', '')
         $userJsContent = [regex]::Replace($userJsContent, '(?i)\(old [^\)]*user path\)', '(old user path)')
+        $userJsContent = $userJsContent.TrimEnd() + "`r`n"
         Write-Utf8NoBom -Path (Join-Path $zenDst 'user.js') -Content $userJsContent
     }
 

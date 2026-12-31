@@ -48,7 +48,7 @@ def _hidden_win_kwargs() -> dict:
     si.wShowWindow = subprocess.SW_HIDE
     return {
         "startupinfo": si,
-        "creationflags": subprocess.CREATE_NEW_CONSOLE,
+        "creationflags": subprocess.CREATE_NO_WINDOW,
     }
 
 
@@ -198,27 +198,75 @@ def _load_json(path: Path) -> dict:
 
 
 def _save_json(path: Path, data: dict, compact: bool = False) -> None:
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
     try:
         text = (
             json.dumps(data, ensure_ascii=False, separators=(",", ":"))
             if compact
             else json.dumps(data, ensure_ascii=False)
         )
-        path.write_text(text, encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path.write_text(text, encoding="utf-8")
+        os.replace(tmp_path, path)
     except Exception:
-        pass
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+
+
+def _parse_transcript_lines(
+    lines,
+    prune_ts: float,
+    recent_out: list[list[int]],
+) -> tuple[int, int, int]:
+    """Parse transcript JSONL lines and return (in, cache, out) deltas."""
+    d_in = 0
+    d_cache = 0
+    d_out = 0
+    for raw_line in lines:
+        line = (
+            raw_line.decode("utf-8", errors="ignore")
+            if isinstance(raw_line, (bytes, bytearray))
+            else raw_line
+        )
+        if '"input_tokens"' not in line:
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        inp = int(obj.get("input_tokens") or 0)
+        cac = int(obj.get("cache_read_tokens") or 0)
+        out = int(obj.get("output_tokens") or 0)
+        if not (inp or cac or out):
+            continue
+
+        d_in += inp
+        d_cache += cac
+        d_out += out
+
+        dt = _parse_iso(obj.get("created_at"))
+        if dt is not None:
+            ts_int = int(dt.timestamp())
+            if ts_int >= prune_ts:
+                recent_out.append([ts_int, inp, cac, out])
+    return d_in, d_cache, d_out
 
 
 def scan_token_usage() -> dict:
     """Scan local Antigravity App & CLI transcripts incrementally for token totals."""
     now_utc = datetime.now(timezone.utc)
-    today_start = (
+    today_start_ts = (
         datetime.now()
         .astimezone()
         .replace(hour=0, minute=0, second=0, microsecond=0)
         .astimezone(timezone.utc)
+        .timestamp()
     )
-    week_start = now_utc - timedelta(days=7)
+    week_start_ts = (now_utc - timedelta(days=7)).timestamp()
+    prune_ts = (now_utc - timedelta(days=8)).timestamp()
 
     roots = [
         Path.home() / ".gemini" / "antigravity" / "brain",
@@ -237,6 +285,20 @@ def scan_token_usage() -> dict:
     week = {"in": 0, "cache": 0, "out": 0}
     total = {"in": 0, "cache": 0, "out": 0}
 
+    def tally_recent(recent_entries: list[list[int]]) -> None:
+        for entry in recent_entries:
+            if not isinstance(entry, list) or len(entry) != 4:
+                continue
+            ts_val, inp, cac, out = entry
+            if ts_val >= week_start_ts:
+                week["in"] += inp
+                week["cache"] += cac
+                week["out"] += out
+            if ts_val >= today_start_ts:
+                today["in"] += inp
+                today["cache"] += cac
+                today["out"] += out
+
     for path in transcript_files:
         key = str(path)
         seen_keys.add(key)
@@ -248,67 +310,70 @@ def scan_token_usage() -> dict:
         mtime = st.st_mtime
         size = st.st_size
         cached = file_cache.get(key)
+        is_v2 = isinstance(cached, dict) and cached.get("v") == 2
 
-        if (
-            cached
-            and cached.get("mtime") == mtime
-            and cached.get("size") == size
-            and mtime < week_start.timestamp()
-        ):
-            total["in"] += cached["in"]
-            total["cache"] += cached["cache"]
-            total["out"] += cached["out"]
+        # Fast path: unchanged v2 entry requires zero file I/O
+        if is_v2 and cached.get("mtime") == mtime and cached.get("size") == size:
+            raw_recent = cached.get("recent")
+            recent = (
+                [e for e in raw_recent if isinstance(e, list) and len(e) == 4 and e[0] >= prune_ts]
+                if isinstance(raw_recent, list)
+                else []
+            )
+            total["in"] += int(cached.get("in") or 0)
+            total["cache"] += int(cached.get("cache") or 0)
+            total["out"] += int(cached.get("out") or 0)
+            tally_recent(recent)
+            if isinstance(raw_recent, list) and len(recent) != len(raw_recent):
+                cached["recent"] = recent
+                cache_dirty = True
             continue
 
-        f_in = 0
-        f_cache = 0
-        f_out = 0
-        try:
-            with path.open("r", encoding="utf-8", errors="ignore") as fh:
-                for line in fh:
-                    if '"input_tokens"' not in line:
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except ValueError:
-                        continue
-                    inp = int(obj.get("input_tokens") or 0)
-                    cac = int(obj.get("cache_read_tokens") or 0)
-                    out = int(obj.get("output_tokens") or 0)
-                    if not (inp or cac or out):
-                        continue
-
-                    f_in += inp
-                    f_cache += cac
-                    f_out += out
-
-                    dt = _parse_iso(obj.get("created_at"))
-                    if dt is None:
-                        continue
-                    if dt >= week_start:
-                        week["in"] += inp
-                        week["cache"] += cac
-                        week["out"] += out
-                    if dt >= today_start:
-                        today["in"] += inp
-                        today["cache"] += cac
-                        today["out"] += out
-        except OSError:
-            continue
+        # Incremental append path: read only newly appended bytes
+        cached_size = int(cached.get("size") or 0) if is_v2 else 0
+        if is_v2 and size > cached_size:
+            raw_recent = cached.get("recent")
+            recent = (
+                [e for e in raw_recent if isinstance(e, list) and len(e) == 4 and e[0] >= prune_ts]
+                if isinstance(raw_recent, list)
+                else []
+            )
+            f_in = int(cached.get("in") or 0)
+            f_cache = int(cached.get("cache") or 0)
+            f_out = int(cached.get("out") or 0)
+            try:
+                with path.open("rb") as fh:
+                    fh.seek(cached_size)
+                    d_in, d_cache, d_out = _parse_transcript_lines(fh, prune_ts, recent)
+            except OSError:
+                continue
+            f_in += d_in
+            f_cache += d_cache
+            f_out += d_out
+        else:
+            # Full parse fallback for new, truncated, or v1 cache entries
+            recent = []
+            try:
+                with path.open("rb") as fh:
+                    f_in, f_cache, f_out = _parse_transcript_lines(fh, prune_ts, recent)
+            except OSError:
+                continue
 
         total["in"] += f_in
         total["cache"] += f_cache
         total["out"] += f_out
+        tally_recent(recent)
 
-        if not cached or cached.get("mtime") != mtime or cached.get("size") != size:
-            file_cache[key] = {
-                "mtime": mtime,
-                "size": size,
-                "in": f_in,
-                "cache": f_cache,
-                "out": f_out,
-            }
-            cache_dirty = True
+        file_cache[key] = {
+            "v": 2,
+            "mtime": mtime,
+            "size": size,
+            "in": f_in,
+            "cache": f_cache,
+            "out": f_out,
+            "recent": recent,
+        }
+        cache_dirty = True
 
     stale_keys = [k for k in file_cache if k not in seen_keys]
     if stale_keys:

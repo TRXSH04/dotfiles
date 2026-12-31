@@ -18,7 +18,7 @@
   "OpenHistoryHotkey": "Ctrl+H",
   "CycleHistoryUpHotkey": "Alt + Up",
   "CycleHistoryDownHotkey": "Alt + Down",
-  "DialogJumpHotkey": "Alt + G",
+  "DialogJumpHotkey": "Ctrl + Alt + G",
   "Language": "en",
   "Theme": "tb",
   "UseDropShadowEffect": false,
@@ -250,7 +250,7 @@
         ],
         "Priority": 0,
         "SearchDelayTime": null,
-        "Disabled": true,
+        "Disabled": false,
         "HomeDisabled": false
       },
       "b64d0a79-329a-48b0-b53f-d658318a1bf6": {

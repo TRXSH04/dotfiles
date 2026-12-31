@@ -1,8 +1,9 @@
-# 1. Moderne Befehle mit eza (nur wenn installiert)
+﻿# 1. Moderne Befehle mit eza (nur wenn installiert)
 if (Get-Command eza -ErrorAction SilentlyContinue) {
-    function ls { eza --icons --group-directories-first $args }
-    function ll { eza -la --icons --git --group-directories-first $args }
-    function tree { eza --tree --icons $args }
+    Remove-Item Alias:ls -Force -ErrorAction SilentlyContinue
+    function ls { eza --icons --group-directories-first @args }
+    function ll { eza -la --icons --git --group-directories-first @args }
+    function tree { eza --tree --icons @args }
 }
 
 # 2. Lazy-Load für PSFzf History-Suche (Strg + R, nur wenn installiert)
@@ -29,8 +30,11 @@ $env:FZF_DEFAULT_OPTS = @(
     '--prompt="❯ "'
     '--pointer="▶"'
     '--marker="✓"'
+) -join ' '
+
+$env:FZF_CTRL_T_OPTS = @(
     '--preview-window=hidden:right:50%:wrap'
-    '--preview="if exist {}\* (eza --tree --level=2 --color=always --icons {}) else (eza -la --color=always --icons {})"'
+    '--preview="eza -la --color=always --icons -- {}"'
     '--bind="ctrl-/:toggle-preview"'
 ) -join ' '
 

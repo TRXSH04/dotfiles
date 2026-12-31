@@ -4,8 +4,8 @@
     "key": "A"
   },
   "focusURLBar2": {
-    "modifiers": "alt",
-    "key": "S"
+    "modifiers": "accel",
+    "key": "L"
   },
   "zen-compact-mode-toggle": {},
   "zen-workspace-switch-10": {},

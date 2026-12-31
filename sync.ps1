@@ -2,7 +2,8 @@
 .SYNOPSIS
     Exports local desktop configs and commits/pushes only if changes exist.
 .DESCRIPTION
-    Runs export.ps1, checks `git status --porcelain`, and if anything changed,
+    Runs export.ps1, checks `git status --porcelain -uall`, runs a privacy leak
+    guard (including optional gitignored .privacy-terms), and if anything changed,
     stages, commits, and pushes to origin. Logs activity to sync.log (gitignored)
     and keeps only the last 100 log lines.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
@@ -23,6 +24,11 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
 }
 $LogPath = Join-Path $RepoRoot 'sync.log'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+$commonLib = Join-Path $RepoRoot 'scripts\lib\common.ps1'
+if (Test-Path -LiteralPath $commonLib) {
+    . $commonLib
+}
 
 function Write-SyncLog {
     param([Parameter(Mandatory = $true)][string]$Text)
@@ -70,7 +76,7 @@ try {
 
     & $exportScript
 
-    $statusRes = Invoke-Git -GitArgs @('status', '--porcelain')
+    $statusRes = Invoke-Git -GitArgs @('-c', 'core.quotepath=false', 'status', '--porcelain', '-uall')
     if ($statusRes.ExitCode -ne 0) {
         throw "git status failed (exit $($statusRes.ExitCode)): $($statusRes.Output -join ' ')"
     }
@@ -82,7 +88,7 @@ try {
         exit 0
     }
 
-    # Pre-commit privacy leak guard on changed/untracked non-binary files
+    # Pre-commit privacy leak guard on all changed/untracked non-binary files (expanded via -uall)
     $binExt = @('.png','.jpg','.jpeg','.webp','.gif','.ico','.bmp','.exe','.dll','.zip','.7z','.ttf','.otf','.woff','.woff2')
     $leakTerms = New-Object System.Collections.Generic.List[string]
     [void]$leakTerms.Add(('C:' + '\\Users'))
@@ -94,6 +100,20 @@ try {
     if (-not [string]::IsNullOrWhiteSpace($env:USERNAME) -and $env:USERNAME.Length -ge 3) {
         [void]$leakTerms.Add([regex]::Escape($env:USERNAME))
     }
+
+    $privacyTermsPath = Join-Path $RepoRoot '.privacy-terms'
+    if (Test-Path -LiteralPath $privacyTermsPath) {
+        $customTerms = [System.IO.File]::ReadAllLines($privacyTermsPath, [System.Text.Encoding]::UTF8)
+        foreach ($rawTerm in $customTerms) {
+            $t = $rawTerm.Trim()
+            if ([string]::IsNullOrWhiteSpace($t) -or $t.StartsWith('#')) { continue }
+            $escaped = [regex]::Escape($t)
+            if (-not $leakTerms.Contains($escaped)) {
+                [void]$leakTerms.Add($escaped)
+            }
+        }
+    }
+
     $leakPattern = ($leakTerms.ToArray() -join '|')
     $leaks = New-Object System.Collections.Generic.List[string]
     foreach ($line in $changes) {
@@ -102,7 +122,7 @@ try {
         if ($relPart -match ' -> (.+)$') { $relPart = $Matches[1].Trim() }
         $relPart = $relPart.Trim('"')
         $relNorm = $relPart.Replace('\', '/')
-        if ($relNorm -eq '.github/workflows/verify.yml' -or $relNorm -eq 'sync.ps1') { continue }
+        if ($relNorm -eq '.github/workflows/verify.yml' -or $relNorm -eq 'sync.ps1' -or $relNorm -eq '.privacy-terms') { continue }
         $fullPath = Join-Path $RepoRoot ($relPart.Replace('/', '\'))
         if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { continue }
         $ext = [System.IO.Path]::GetExtension($fullPath).ToLowerInvariant()

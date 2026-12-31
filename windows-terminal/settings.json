@@ -17,7 +17,7 @@
         },
         {
             "id": "Terminal.DuplicatePaneAuto",
-            "keys": "alt+shift+d"
+            "keys": "ctrl+shift+d"
         }
     ],
     "launchMode": "default",
@@ -60,7 +60,7 @@
                 "source": "Windows.Terminal.Azure"
             },
             {
-                "commandline": "\"{{USERPROFILE_JSON}}\\AppData\\Local\\Microsoft\\WindowsApps\\Microsoft.PowerShell_8wekyb3d8bbwe\\pwsh.exe\" -NoLogo",
+                "commandline": "\"{{PWSH_PATH}}\" -NoLogo",
                 "cursorShape": "bar",
                 "font":
                 {
@@ -85,14 +85,6 @@
                 "hidden": false,
                 "name": "Developer PowerShell for VS 2022",
                 "source": "Windows.Terminal.VisualStudio"
-            },
-            {
-                "commandline": "\"C:\\Program Files\\Git\\bin\\bash.exe\" -i -l",
-                "guid": "{1308c5b0-1056-47e5-b829-af996198a89e}",
-                "hidden": false,
-                "icon": "C:\\Program Files\\Git\\ucrt64\\share\\git\\git-for-windows.ico",
-                "name": "Git Bash",
-                "startingDirectory": "%USERPROFILE%"
             }
         ]
     },

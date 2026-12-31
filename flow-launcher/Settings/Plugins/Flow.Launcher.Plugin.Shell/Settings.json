@@ -3,7 +3,7 @@
   "ReplaceWinR": false,
   "CloseShellAfterPress": false,
   "LeaveShellOpen": false,
-  "RunAsAdministrator": true,
+  "RunAsAdministrator": false,
   "UseWindowsTerminal": false,
   "ShowOnlyMostUsedCMDs": false,
   "ShowOnlyMostUsedCMDsNumber": 5,

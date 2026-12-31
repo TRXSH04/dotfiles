@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agy_usage  # noqa: E402
 
 SOCKET_NAME = "yasb_agy_usage_popup_v1"
-BAR_HEIGHT = 36
+BAR_HEIGHT = 32
 OFFSET_TOP = 6
 RIGHT_OFFSET = 75
 POPUP_WIDTH = 328
@@ -376,13 +376,15 @@ class AgyUsagePopup(QWidget):
         icon_lbl.setObjectName("headerIcon")
         logo_path = Path(__file__).resolve().parent.parent / "assets" / "agy_logo.png"
         if logo_path.is_file():
+            dpr = max(1.0, float(self.devicePixelRatioF()))
+            px = round(16 * dpr)
             pm = QPixmap(str(logo_path)).scaled(
-                32,
-                32,
+                px,
+                px,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
-            pm.setDevicePixelRatio(2.0)
+            pm.setDevicePixelRatio(dpr)
             icon_lbl.setPixmap(pm)
             icon_lbl.setFixedSize(16, 16)
         else:
@@ -568,7 +570,8 @@ class AgyUsagePopup(QWidget):
 
     def _on_ipc_connection(self) -> None:
         while (conn := self._server.nextPendingConnection()) is not None:
-            conn.waitForReadyRead(100)
+            if conn.bytesAvailable() == 0:
+                conn.waitForReadyRead(100)
             msg = bytes(conn.readAll())
             conn.disconnectFromServer()
             conn.deleteLater()

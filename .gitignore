@@ -1,4 +1,5 @@
-# Logs, backups, and OS junk
+# Logs, backups, local privacy terms, and OS junk
+.privacy-terms
 *.log
 *.log.*
 *.bak
