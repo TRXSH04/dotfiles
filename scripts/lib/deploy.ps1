@@ -33,6 +33,9 @@ function Invoke-DotfilesAppInstalls {
         Install-WingetPackage -Id 'JanDeDobbeleer.OhMyPosh' -Label 'Oh My Posh' -Summary $Summary
         Install-WingetPackage -Id 'eza-community.eza' -Label 'eza (modern ls)' -Summary $Summary
         Install-WingetPackage -Id 'junegunn.fzf' -Label 'fzf (fuzzy finder)' -Summary $Summary
+        Install-WingetPackage -Id 'ajeetdsouza.zoxide' -Label 'zoxide (smart cd)' -Summary $Summary
+        Install-WingetPackage -Id 'sharkdp.fd' -Label 'fd (fast find)' -Summary $Summary
+        Install-WingetPackage -Id 'sharkdp.bat' -Label 'bat (syntax cat)' -Summary $Summary
         Install-PSFzfModule -Summary $Summary
     }
     if ($SelectedKeys -contains 'windows-terminal') {
@@ -42,7 +45,7 @@ function Invoke-DotfilesAppInstalls {
         Install-WingetPackage -Id 'Fastfetch-cli.Fastfetch' -Label 'Fastfetch' -Summary $Summary
     }
     if ($SelectedKeys -contains 'btop') {
-        Install-WingetPackage -Id 'aristocratos.btop4win' -Label 'btop4win' -Summary $Summary
+        Install-BtopLhm -Summary $Summary
     }
     if ($SelectedKeys -contains 'zen') {
         Install-WingetPackage -Id 'Zen-Team.Zen-Browser' -Label 'Zen Browser' -Summary $Summary
@@ -171,6 +174,11 @@ function Invoke-DotfilesDeploy {
                 $rendered = $rendered.Replace('shell-exec wtd', 'shell-exec wt')
                 [void]$Summary.Add("[INFO] Custom 'wtd' not found; mapped GlazeWM alt+x to stock 'wt'.")
             }
+            $glazeLocal = Join-Path $RepoRoot 'glazewm\local.yaml'
+            if (Test-Path -LiteralPath $glazeLocal) {
+                $rendered = $rendered.TrimEnd() + "`r`n`r`n# --- Local override ---`r`n" + (Read-Utf8Text -Path $glazeLocal)
+                [void]$Summary.Add("[INFO] Appended local override glazewm/local.yaml.")
+            }
             Write-Utf8NoBom -Path $dst -Content $rendered
             $gwStartupExe = Join-Path $env:ProgramFiles 'glzr.io\GlazeWM\glazewm.exe'
             if (-not (Test-Path -LiteralPath $gwStartupExe)) {
@@ -227,6 +235,12 @@ function Invoke-DotfilesDeploy {
                     $rendered = Expand-Placeholders -Content (Read-Utf8Text -Path $sf) -PythonwPath $pythonwPath -PwshPath $resolvedPwshPath
                     if (($f -eq 'config.yaml') -and -not $hasAgy) {
                         $rendered = [regex]::Replace($rendered, '(?m)^(\s*)- agy_usage\b', '$1# - agy_usage')
+                    }
+                    if ($f -eq 'styles.css') {
+                        $yasbLocalCss = Join-Path $RepoRoot 'yasb\styles.local.css'
+                        if (Test-Path -LiteralPath $yasbLocalCss) {
+                            $rendered = $rendered.TrimEnd() + "`r`n`r`n/* --- Local override --- */`r`n" + (Read-Utf8Text -Path $yasbLocalCss)
+                        }
                     }
                     Write-Utf8NoBom -Path $df -Content $rendered
                 }
@@ -895,6 +909,22 @@ function Invoke-DotfilesDeploy {
                 Write-Utf8NoBom -Path $ompInitDst -Content $fallbackInit
             }
 
+            $zoxideCmd = Get-Command zoxide.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -ne $zoxideCmd) {
+                $zoxideInitDst = Join-Path $UserProfile '.zoxide.ps1'
+                $prev = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                try {
+                    $zLines = @(& $zoxideCmd.Source init powershell 2>$null)
+                    if ($LASTEXITCODE -eq 0 -and $zLines.Count -gt 0) {
+                        Write-Utf8NoBom -Path $zoxideInitDst -Content ($zLines -join "`r`n")
+                        [void]$Summary.Add("[OK] Generated cached ~/.zoxide.ps1 init script.")
+                    }
+                } catch { } finally {
+                    $ErrorActionPreference = $prev
+                }
+            }
+
             Write-Host "  [OK] PowerShell + Oh My Posh -> $profileDst" -ForegroundColor Green
             [void]$Summary.Add("[OK] PowerShell 7 profile, TokyoNight theme, and .omp.ps1 deployed.")
         }
@@ -975,8 +1005,19 @@ function Invoke-DotfilesDeploy {
                 $combinedParts = New-Object System.Collections.Generic.List[string]
                 $userJsSrc = Join-Path $zenSrc 'user.js'
                 if (Test-Path -LiteralPath $userJsSrc) {
+                    $hw = Get-MachineProfile
+                    $baseZenJs = (Read-Utf8Text -Path $userJsSrc).TrimEnd()
+                    $memCacheVal = if ($hw.TotalRamGB -lt 16) { '32768' } else { '65536' }
+                    $baseZenJs = [regex]::Replace($baseZenJs, '(user_pref\("media\.memory_cache_max_size",\s*)\d+(\);)', ('${1}' + $memCacheVal + '${2}'))
+                    $baseZenJs = [regex]::Replace($baseZenJs, '(?m)^// === Fastfox Performance Tweaks[^\r\n]*', "// === Fastfox Performance Tweaks (auto-tuned for $($hw.TotalRamGB) GB RAM) ===")
                     [void]$combinedParts.Add('// --- Base user.js ---')
-                    [void]$combinedParts.Add((Read-Utf8Text -Path $userJsSrc).TrimEnd())
+                    [void]$combinedParts.Add($baseZenJs)
+                }
+                $zenLocalJs = Join-Path $zenSrc 'user.local.js'
+                if (Test-Path -LiteralPath $zenLocalJs) {
+                    [void]$combinedParts.Add('')
+                    [void]$combinedParts.Add('// --- Local override ---')
+                    [void]$combinedParts.Add((Read-Utf8Text -Path $zenLocalJs).TrimEnd())
                 }
                 $zenPrefsSrc = Join-Path $zenSrc 'zen-prefs.js'
                 if (Test-Path -LiteralPath $zenPrefsSrc) {

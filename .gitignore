@@ -1,5 +1,6 @@
-# Logs, backups, local privacy terms, and OS junk
+# Logs, backups, local overrides, privacy terms, and OS junk
 .privacy-terms
+*.local.*
 *.log
 *.log.*
 *.bak
@@ -13,6 +14,7 @@ desktop.ini
 yasb/scripts/agy_token_cache.json
 yasb/scripts/agy_usage_cache.json
 yasb/scripts/agy_notify_state.json
+yasb/scripts/*.tmp
 yasb/backups/
 
 # Flow Launcher runtime history & records

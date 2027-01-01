@@ -33,6 +33,8 @@ param(
     [switch]$SkipApps,
     [switch]$NoBackup,
     [switch]$Check,
+    [switch]$Diff,
+    [switch]$Toast,
     [switch]$Rollback,
     [string]$BackupId = ''
 )
@@ -62,7 +64,7 @@ try {
     if ($hasLocalLib) {
         $RepoRoot = $PSScriptRoot
         $LibDir = Join-Path $RepoRoot 'scripts\lib'
-    } elseif ($Check -or $Rollback) {
+    } elseif ($Check -or $Diff -or $Rollback) {
         # Fast remote path: download only the required helper modules
         $guid = [guid]::NewGuid().ToString('N')
         $TempDir = Join-Path $env:TEMP "trxsh04-lib-$guid"
@@ -71,6 +73,8 @@ try {
 
         $neededMods = if ($Check) {
             @('common.ps1', 'registry.ps1', 'doctor.ps1')
+        } elseif ($Diff) {
+            @('common.ps1', 'diff.ps1')
         } else {
             @('common.ps1', 'rollback.ps1')
         }
@@ -128,6 +132,13 @@ try {
         . (Join-Path $LibDir 'registry.ps1')
         . (Join-Path $LibDir 'doctor.ps1')
         Invoke-DotfilesDoctor -RepoRootDir $RepoRoot
+        return
+    }
+
+    if ($Diff) {
+        . (Join-Path $LibDir 'common.ps1')
+        . (Join-Path $LibDir 'diff.ps1')
+        [void](Invoke-DotfilesDiff -RepoRoot $RepoRoot -Toast:$Toast)
         return
     }
 

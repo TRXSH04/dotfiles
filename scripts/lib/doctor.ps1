@@ -229,14 +229,20 @@ function Invoke-DotfilesDoctor {
 
     $hasEza = $null -ne (Get-Command eza.exe -ErrorAction SilentlyContinue)
     $hasFzf = $null -ne (Get-Command fzf.exe -ErrorAction SilentlyContinue)
+    $hasZoxide = $null -ne (Get-Command zoxide.exe -ErrorAction SilentlyContinue)
+    $hasFd = $null -ne (Get-Command fd.exe -ErrorAction SilentlyContinue)
+    $hasBat = $null -ne (Get-Command bat.exe -ErrorAction SilentlyContinue)
     $ps7PsFzfDir = Join-Path $UserProfile 'Documents\PowerShell\Modules\PSFzf'
     $hasPsFzf = (Test-Path -LiteralPath $ps7PsFzfDir) -or ($null -ne (Get-Module -ListAvailable -Name PSFzf -ErrorAction SilentlyContinue | Select-Object -First 1))
-    if ($hasEza -and $hasFzf -and $hasPsFzf) {
-        & $record 'OK' 'CLI Helpers' 'eza, fzf, PSFzf ready' ''
+    if ($hasEza -and $hasFzf -and $hasZoxide -and $hasFd -and $hasBat -and $hasPsFzf) {
+        & $record 'OK' 'CLI Helpers' 'eza, fzf, zoxide, fd, bat, PSFzf ready' ''
     } else {
         $missCli = @()
         if (-not $hasEza) { $missCli += 'eza' }
         if (-not $hasFzf) { $missCli += 'fzf' }
+        if (-not $hasZoxide) { $missCli += 'zoxide' }
+        if (-not $hasFd) { $missCli += 'fd' }
+        if (-not $hasBat) { $missCli += 'bat' }
         if (-not $hasPsFzf) { $missCli += 'PSFzf' }
         & $record 'WARN' 'CLI Helpers' "missing: $($missCli -join ', ')" 'Run: .\install.ps1 -Only powershell'
     }
@@ -275,8 +281,10 @@ function Invoke-DotfilesDoctor {
         ($null -ne (Get-Command btop4win.exe -ErrorAction SilentlyContinue)) -or
         (($null -ne $btopDir) -and (Test-Path -LiteralPath (Join-Path $btopDir 'btop4win.exe')))
     $btopCfg = ($null -ne $btopDir) -and (Test-Path -LiteralPath (Join-Path $btopDir 'btop.conf'))
+    $btopHasLhm = ($null -ne $btopDir) -and (Test-Path -LiteralPath (Join-Path $btopDir 'LibreHardwareMonitorLib.dll'))
     if ($btopCmd -and $btopCfg) {
-        & $record 'OK' 'btop' 'installed, btop.conf present' ''
+        $lhmTag = if ($btopHasLhm) { ' (LHM GPU/temp ready)' } else { ' (standard build - no LHM DLLs)' }
+        & $record 'OK' 'btop' "installed, btop.conf present$lhmTag" ''
     } elseif ($btopCmd) {
         & $record 'WARN' 'btop' 'installed, btop.conf missing' 'Run: .\install.ps1 -Only btop -SkipApps'
     } else {

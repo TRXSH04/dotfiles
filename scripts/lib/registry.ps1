@@ -74,8 +74,8 @@ function Get-DotfilesComponents {
             Name           = 'PowerShell 7 + Oh My Posh'
             Category       = 'Terminal & Shell'
             Tag            = ''
-            Summary        = 'Modern PS7 shell with TokyoNight prompt, eza & fzf'
-            Downloads      = @('PowerShell 7', 'Oh My Posh', 'eza', 'fzf', 'PSFzf (module)', 'JetBrainsMono Nerd Font')
+            Summary        = 'Modern PS7 shell with TokyoNight prompt, eza, zoxide, fd, bat & fzf'
+            Downloads      = @('PowerShell 7', 'Oh My Posh', 'eza', 'fzf', 'zoxide', 'fd', 'bat', 'PSFzf (module)', 'JetBrainsMono Nerd Font')
             Configs        = 'Guarded PS7 profile, OMP theme, regenerated .omp.ps1'
             InstalledState = 'new'
             Selected       = $true
@@ -108,7 +108,7 @@ function Get-DotfilesComponents {
             Category       = 'Terminal & Shell'
             Tag            = ''
             Summary        = 'Terminal-themed system monitor with Braille graphs'
-            Downloads      = @('btop4win', 'JetBrainsMono Nerd Font')
+            Downloads      = @('btop4win-LHM (GitHub)', 'JetBrainsMono Nerd Font')
             Configs        = 'btop.conf (TTY theme, transparent, rounded corners)'
             InstalledState = 'new'
             Selected       = $true

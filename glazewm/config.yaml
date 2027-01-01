@@ -178,6 +178,14 @@ window_rules:
       - window_process: { equals: 'explorer' }
         window_class: { regex: 'OperationStatusWindow|#32770' }
 
+  # Workspace auto-routing rules.
+  - commands: ['move --workspace 8']
+    match:
+      - window_process: { equals: 'Spotify' }
+  - commands: ['move --workspace 9']
+    match:
+      - window_process: { equals: 'zapfast' }
+
 binding_modes:
   # When enabled, the focused window can be resized via arrow keys or HJKL.
   - name: 'resize'
@@ -290,6 +298,14 @@ keybindings:
   # Toggle Antigravity Usage Popup
   - commands: ['shell-exec {{PYTHONW_PATH}} {{USERPROFILE_SLASH}}/.config/yasb/scripts/agy_toggle.py']
     bindings: ['alt+g']
+
+  # Toggle Live Keybinds Cheatsheet HUD
+  - commands: ['shell-exec {{PYTHONW_PATH}} {{USERPROFILE_SLASH}}/.config/yasb/scripts/keybinds_toggle.py']
+    bindings: ['alt+f1', 'alt+oem_2']
+
+  # Toggle Focus / Zen Mode (zero gaps, hide YASB, mute toasts)
+  - commands: ['shell-exec powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File {{USERPROFILE_SLASH}}/.config/yasb/scripts/focus_mode.ps1']
+    bindings: ['alt+z']
     
   # Focus the next/previous active workspace defined in `workspaces` config.
   - commands: ['focus --next-active-workspace']

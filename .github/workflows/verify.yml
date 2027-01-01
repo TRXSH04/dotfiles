@@ -11,12 +11,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Check install.ps1 and scripts/lib/*.ps1 are pure ASCII without BOM
+      - name: Check pure ASCII without BOM on installer and helper scripts
         shell: pwsh
         run: |
-          $asciiFiles = @('install.ps1') + @(git ls-files 'scripts/lib/*.ps1')
+          $asciiFiles = @(
+            'install.ps1'
+          ) + @(git ls-files 'scripts/lib/*.ps1' 'scripts/*.ps1' 'yasb/scripts/*.ps1')
+          $asciiFiles = @($asciiFiles | Sort-Object -Unique)
           if ($asciiFiles.Count -lt 2) {
             throw 'Expected scripts/lib/*.ps1 modules alongside install.ps1.'
           }
@@ -81,6 +84,21 @@ jobs:
             throw "PSScriptAnalyzer reported $($allErrors.Count) error(s)."
           }
           Write-Host "OK PSScriptAnalyzer: $($psFiles.Count) file(s), 0 errors."
+
+      - name: Run Pester 5 tests
+        shell: pwsh
+        run: |
+          $p5 = Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge [version]'5.0.0' }
+          if (-not $p5) {
+            Install-Module -Name Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -SkipPublisherCheck -Confirm:$false
+          }
+          Import-Module Pester -MinimumVersion 5.0.0 -Force
+          Invoke-Pester -Path 'tests/dotfiles.Tests.ps1' -CI
+
+      - name: Verify README auto-generated sections are in sync
+        shell: pwsh
+        run: |
+          ./scripts/update-readme.ps1 -Check
 
       - name: Validate JSON, JSONC, YAML, XAML configs and Fastfetch BOM
         shell: pwsh

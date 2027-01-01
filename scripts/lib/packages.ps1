@@ -187,6 +187,58 @@ function Install-PSFzfModule {
     }
 }
 
+function Install-BtopLhm {
+    param([Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.ArrayList]$Summary)
+    $dstDir = Join-Path $env:LOCALAPPDATA 'Programs\btop4win'
+    $exeDst = Join-Path $dstDir 'btop4win.exe'
+    $lhmDll = Join-Path $dstDir 'LibreHardwareMonitorLib.dll'
+    if ((Test-Path -LiteralPath $exeDst) -and (Test-Path -LiteralPath $lhmDll)) {
+        Write-Host "  [SKIP] btop4win-LHM is already installed." -ForegroundColor DarkGray
+        [void]$Summary.Add("[SKIP] btop4win-LHM already installed.")
+        return
+    }
+    $guid = [guid]::NewGuid().ToString('N')
+    $tmpZip = Join-Path $env:TEMP "btop4win-lhm-$guid.zip"
+    $tmpDir = Join-Path $env:TEMP "btop4win-lhm-$guid"
+    try {
+        Write-Host "  [INSTALL] Downloading latest btop4win-LHM from GitHub..." -ForegroundColor Cyan
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/aristocratos/btop4win/releases/latest' -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+        $asset = @($rel.assets | Where-Object { $_.name -like '*LHM*x64*.zip' -or $_.name -eq 'btop4win-LHM-x64.zip' }) | Select-Object -First 1
+        if ($null -eq $asset -or [string]::IsNullOrWhiteSpace($asset.browser_download_url)) {
+            throw "No LHM x64 ZIP asset found in release $($rel.tag_name)."
+        }
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmpZip -Headers @{ 'User-Agent' = 'TRXSH04-dotfiles' } -UseBasicParsing
+        Expand-Archive -LiteralPath $tmpZip -DestinationPath $tmpDir -Force
+        $foundExe = Get-ChildItem -LiteralPath $tmpDir -Recurse -File -Filter 'btop4win.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -eq $foundExe) {
+            throw "btop4win.exe not found inside $($asset.name)."
+        }
+        Ensure-Dir -Path $dstDir
+        Copy-DirContentsSafe -SourceDir $foundExe.DirectoryName -DestinationDir $dstDir
+
+        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $entries = @()
+        if (-not [string]::IsNullOrWhiteSpace($userPath)) {
+            $entries = @($userPath -split ';' | ForEach-Object { $_.Trim().TrimEnd('\') } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        }
+        $norm = $dstDir.TrimEnd('\')
+        if (@($entries | Where-Object { $_ -ieq $norm }).Count -eq 0) {
+            $newPath = if ($entries.Count -gt 0) { ($entries -join ';') + ';' + $norm } else { $norm }
+            [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+        }
+        Refresh-SessionPath
+        Write-Host "  [OK] Installed btop4win-LHM ($($rel.tag_name)) -> $dstDir" -ForegroundColor Green
+        [void]$Summary.Add("[OK] Installed btop4win-LHM ($($rel.tag_name)).")
+    } catch {
+        Write-Warning "btop4win-LHM GitHub install failed ($($_.Exception.Message)); falling back to winget."
+        Install-WingetPackage -Id 'aristocratos.btop4win' -Label 'btop4win' -Summary $Summary
+    } finally {
+        if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 function Install-ZapFast {
     param([System.Collections.ArrayList]$Summary)
     if (Test-ZapFastInstalled) {

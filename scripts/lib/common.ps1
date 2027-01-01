@@ -567,6 +567,10 @@ function Find-ZenProfileDir {
 }
 
 function Find-BtopConfigDir {
+    $lhmDir = Join-Path $env:LOCALAPPDATA 'Programs\btop4win'
+    if (Test-Path -LiteralPath $lhmDir) {
+        return $lhmDir
+    }
     $scoopPersist = Join-Path $UserProfile 'scoop\persist\btop'
     if (Test-Path -LiteralPath $scoopPersist) {
         return $scoopPersist
@@ -614,6 +618,7 @@ function Find-BtopConfigDir {
 
 function Find-BtopConfigFile {
     $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\btop4win\btop.conf'),
         (Join-Path $UserProfile 'scoop\persist\btop\btop.conf'),
         (Join-Path $UserProfile 'scoop\apps\btop\current\btop.conf'),
         (Join-Path $UserProfile '.config\btop\btop.conf')
@@ -791,6 +796,7 @@ function Refresh-SessionPath {
         (Join-Path $UserProfile '.cargo\bin'),
         (Join-Path $env:LOCALAPPDATA 'Python\bin'),
         (Join-Path $env:LOCALAPPDATA 'Programs\oh-my-posh\bin'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\btop4win'),
         (Join-Path $env:LOCALAPPDATA 'spicetify'),
         (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'),
         (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'),
@@ -807,6 +813,34 @@ function Refresh-SessionPath {
         }
     }
     $env:PATH = $parts -join ';'
+}
+
+function Get-MachineProfile {
+    $hasBattery = $false
+    $totalRamGB = 16
+    $monitorCount = 1
+    try {
+        $bat = Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop
+        $hasBattery = ($null -ne $bat -and @($bat).Count -gt 0)
+    } catch { }
+    try {
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        if ($null -ne $cs -and $cs.TotalPhysicalMemory -gt 0) {
+            $totalRamGB = [int][Math]::Round($cs.TotalPhysicalMemory / 1GB)
+        }
+    } catch { }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        $screens = [System.Windows.Forms.Screen]::AllScreens
+        if ($null -ne $screens -and $screens.Count -gt 0) {
+            $monitorCount = $screens.Count
+        }
+    } catch { }
+    return [PSCustomObject]@{
+        HasBattery   = $hasBattery
+        TotalRamGB   = $totalRamGB
+        MonitorCount = $monitorCount
+    }
 }
 
 function Test-CanAnimate {

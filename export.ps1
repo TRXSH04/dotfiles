@@ -67,7 +67,15 @@ if (Test-Path -LiteralPath $yasbSrc) {
         Copy-Item -LiteralPath $logoSrc -Destination (Join-Path $yasbDst 'assets\agy_logo.png') -Force
     }
 
-    $allowedScripts = @('agy_usage.py', 'agy_popup.py', 'agy_toggle.py')
+    $allowedScripts = @(
+        'agy_usage.py',
+        'agy_popup.py',
+        'agy_toggle.py',
+        'keybinds_hud.py',
+        'keybinds_toggle.py',
+        'wall_accent.py',
+        'focus_mode.ps1'
+    )
     foreach ($scriptName in $allowedScripts) {
         $scriptSrc = Join-Path $yasbSrc "scripts\$scriptName"
         if (Test-Path -LiteralPath $scriptSrc) {

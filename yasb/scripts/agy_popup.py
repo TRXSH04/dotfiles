@@ -702,7 +702,10 @@ class AgyUsagePopup(QWidget):
         screen = QGuiApplication.screenAt(cursor) or QGuiApplication.primaryScreen()
         geo = screen.geometry()
 
-        x = geo.right() - self.width() - RIGHT_OFFSET
+        if cursor.y() <= geo.top() + BAR_HEIGHT + 40:
+            x = cursor.x() - (self.width() // 2)
+        else:
+            x = geo.right() - self.width() - RIGHT_OFFSET
         x = max(geo.left() + 10, min(x, geo.right() - self.width() - 10))
         y = geo.top() + BAR_HEIGHT + OFFSET_TOP
         y = max(geo.top() + 10, min(y, geo.bottom() - self.height() - 10))

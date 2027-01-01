@@ -19,28 +19,78 @@ if (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue) {
     }
 }
 
-# 3. TokyoNight Farbschema & UI für fzf
-$env:FZF_DEFAULT_OPTS = @(
-    '--color=fg:#c0caf5,bg:-1,hl:#ff9e64'
-    '--color=fg+:#c0caf5,bg+:#292e42,hl+:#2ac3de'
-    '--color=info:#7aa2f7,prompt:#7dcfff,pointer:#7dcfff'
-    '--color=marker:#9ece6a,spinner:#9ece6a,header:#9aa5ce'
-    '--color=border:#565f89'
-    '--border=rounded'
-    '--prompt="❯ "'
-    '--pointer="▶"'
-    '--marker="✓"'
-) -join ' '
+# 3. Dynamisches Farbschema & UI für fzf (lädt ~/.config/dotfiles-theme.json falls vorhanden)
+function Update-FzfThemeOpts {
+    $c = @{
+        fg      = '#c0caf5'
+        bg      = '-1'
+        hl      = '#ff9e64'
+        fgPlus  = '#c0caf5'
+        bgPlus  = '#292e42'
+        hlPlus  = '#2ac3de'
+        info    = '#7aa2f7'
+        prompt  = '#7dcfff'
+        pointer = '#7dcfff'
+        marker  = '#9ece6a'
+        spinner = '#9ece6a'
+        header  = '#9aa5ce'
+        border  = '#565f89'
+    }
+    $themeState = Join-Path $HOME '.config\dotfiles-theme.json'
+    if (Test-Path -LiteralPath $themeState) {
+        try {
+            $parsed = ([System.IO.File]::ReadAllText($themeState, [System.Text.Encoding]::UTF8)) | ConvertFrom-Json
+            if ($null -ne $parsed.fzf) {
+                foreach ($k in @($c.Keys)) {
+                    if ($parsed.fzf.PSObject.Properties[$k] -and -not [string]::IsNullOrWhiteSpace([string]$parsed.fzf.$k)) {
+                        $c[$k] = [string]$parsed.fzf.$k
+                    }
+                }
+            }
+        } catch { }
+    }
+    $env:FZF_DEFAULT_OPTS = @(
+        "--color=fg:$($c.fg),bg:$($c.bg),hl:$($c.hl)"
+        "--color=fg+:$($c.fgPlus),bg+:$($c.bgPlus),hl+:$($c.hlPlus)"
+        "--color=info:$($c.info),prompt:$($c.prompt),pointer:$($c.pointer)"
+        "--color=marker:$($c.marker),spinner:$($c.spinner),header:$($c.header)"
+        "--color=border:$($c.border)"
+        '--border=rounded'
+        '--prompt="❯ "'
+        '--pointer="▶"'
+        '--marker="✓"'
+    ) -join ' '
+}
+Update-FzfThemeOpts
 
-$env:FZF_CTRL_T_OPTS = @(
-    '--preview-window=hidden:right:50%:wrap'
-    '--preview="eza -la --color=always --icons -- {}"'
-    '--bind="ctrl-/:toggle-preview"'
-) -join ' '
+if (Get-Command fd -ErrorAction SilentlyContinue) {
+    $env:FZF_DEFAULT_COMMAND = 'fd --type f --hidden --follow --exclude .git'
+}
+
+if (Get-Command bat -ErrorAction SilentlyContinue) {
+    $env:FZF_CTRL_T_OPTS = @(
+        '--preview-window=hidden:right:50%:wrap'
+        '--preview="bat --style=numbers --color=always --line-range :200 {} 2>nul || eza -la --color=always --icons -- {}"'
+        '--bind="ctrl-/:toggle-preview"'
+    ) -join ' '
+} else {
+    $env:FZF_CTRL_T_OPTS = @(
+        '--preview-window=hidden:right:50%:wrap'
+        '--preview="eza -la --color=always --icons -- {}"'
+        '--bind="ctrl-/:toggle-preview"'
+    ) -join ' '
+}
 
 # 4. Oh My Posh (gecacht, nur wenn vorhanden)
 if (Test-Path -LiteralPath "$HOME\.omp.ps1") {
     . "$HOME\.omp.ps1"
+}
+
+# 4b. Zoxide smart cd (gecacht, nur wenn vorhanden)
+if (Test-Path -LiteralPath "$HOME\.zoxide.ps1") {
+    . "$HOME\.zoxide.ps1"
+} elseif (Get-Command zoxide -ErrorAction SilentlyContinue) {
+    Invoke-Expression (& { (zoxide init powershell | Out-String) })
 }
 
 # 5. Responsiver Fastfetch-Wrapper (verhindert abgeschnittene Zeilen in schmalen Fenstern)
@@ -109,6 +159,23 @@ function dot-doctor {
     }
 }
 
+# 7b. Dotfiles Drift Check (vergleicht Repo-Templates mit Live-Configs)
+function dot-diff {
+    param(
+        [switch]$ShowLines,
+        [switch]$Toast
+    )
+    $localInstaller = Join-Path $HOME 'dotfiles\install.ps1'
+    if (-not (Test-Path -LiteralPath $localInstaller)) {
+        Write-Host "Dotfiles repo not found at $HOME\dotfiles." -ForegroundColor Yellow
+        return
+    }
+    $params = @{ Diff = $true }
+    if ($ShowLines) { $params['Toast'] = $false }
+    if ($Toast) { $params['Toast'] = $true }
+    & $localInstaller @params
+}
+
 # 8. Dotfiles aktualisieren & Configs neu ausrollen (ohne Apps, ausser -InstallApps)
 function update-dots {
     param(
@@ -170,5 +237,80 @@ function restore-dots {
         if (Test-Path -LiteralPath $tmp) {
             Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
         }
+    }
+}
+
+# 10. Theme Switcher (Palette auf GlazeWM, YASB, Terminal, OMP & FZF anwenden)
+function set-theme {
+    param(
+        [Parameter(Position = 0)][string]$Name = '',
+        [switch]$List,
+        [switch]$FromWallpaper
+    )
+    $themeScript = Join-Path $HOME 'dotfiles\scripts\theme.ps1'
+    if (-not (Test-Path -LiteralPath $themeScript)) {
+        Write-Host "Theme script not found at $themeScript." -ForegroundColor Yellow
+        return
+    }
+    if ($List) {
+        & $themeScript -List
+    } elseif ($FromWallpaper) {
+        & $themeScript -FromWallpaper
+    } else {
+        & $themeScript -Name $Name
+        Update-FzfThemeOpts
+    }
+}
+
+# 11. Wallpaper setzen + GlazeWM/YASB Akzent automatisch anpassen
+function set-wall {
+    param([Parameter(Position = 0)][string]$File = '')
+    $wpDir = Join-Path $HOME 'Wallpapers'
+    if (-not (Test-Path -LiteralPath $wpDir)) {
+        Write-Host "Wallpapers folder not found at $wpDir." -ForegroundColor Yellow
+        return
+    }
+    $exts = @('.jpg', '.jpeg', '.png', '.webp', '.bmp')
+    if ([string]::IsNullOrWhiteSpace($File)) {
+        $chosen = Get-ChildItem -LiteralPath $wpDir -File |
+            Where-Object { $exts -contains $_.Extension.ToLowerInvariant() } |
+            Get-Random
+    } elseif (Test-Path -LiteralPath $File) {
+        $chosen = Get-Item -LiteralPath $File
+    } else {
+        $chosen = Get-ChildItem -LiteralPath $wpDir -File |
+            Where-Object { ($exts -contains $_.Extension.ToLowerInvariant()) -and ($_.Name -like "*$File*") } |
+            Select-Object -First 1
+    }
+    if ($null -eq $chosen) {
+        Write-Host "No matching wallpaper found." -ForegroundColor Yellow
+        return
+    }
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class WallpaperNative {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
+}
+"@ -ErrorAction SilentlyContinue
+    [void][WallpaperNative]::SystemParametersInfo(20, 0, $chosen.FullName, 3)
+    Write-Host "Set wallpaper: $($chosen.Name)" -ForegroundColor Cyan
+    $themeScript = Join-Path $HOME 'dotfiles\scripts\theme.ps1'
+    if (Test-Path -LiteralPath $themeScript) {
+        & $themeScript -FromWallpaper -WallpaperPath $chosen.FullName
+    }
+}
+
+# 12. Focus / Zen Mode umschalten
+function focus-mode {
+    $fm = Join-Path $HOME '.config\yasb\scripts\focus_mode.ps1'
+    if (-not (Test-Path -LiteralPath $fm)) {
+        $fm = Join-Path $HOME 'dotfiles\yasb\scripts\focus_mode.ps1'
+    }
+    if (Test-Path -LiteralPath $fm) {
+        & $fm
+    } else {
+        Write-Host "focus_mode.ps1 not found." -ForegroundColor Yellow
     }
 }
