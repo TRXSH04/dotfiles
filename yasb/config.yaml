@@ -376,7 +376,7 @@ widgets:
       tooltip_label: "{data[tooltip]}"
       exec_options:
         run_cmd: "{{PYTHONW_PATH}} {{USERPROFILE_SLASH}}/.config/yasb/scripts/agy_usage.py"
-        run_interval: 180000
+        run_interval: 5000
         return_format: "json"
         hide_empty: false
         use_shell: false
@@ -384,4 +384,4 @@ widgets:
       callbacks:
         on_left: "exec {{PYTHONW_PATH}} {{USERPROFILE_SLASH}}/.config/yasb/scripts/agy_toggle.py"
         on_middle: "toggle_label"
-        on_right: "exec_custom"
+        on_right: "exec {{PYTHONW_PATH}} {{USERPROFILE_SLASH}}/.config/yasb/scripts/agy_usage.py --fetch --force"

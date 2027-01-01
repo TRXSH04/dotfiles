@@ -43,8 +43,9 @@ BAR_HEIGHT = 32
 OFFSET_TOP = 6
 RIGHT_OFFSET = 75
 POPUP_WIDTH = 328
-AUTO_REFRESH_MAX_AGE_SECS = 60
+AUTO_REFRESH_MAX_AGE_SECS = 30
 TICK_INTERVAL_MS = 15_000
+CACHE_POLL_INTERVAL_MS = 2_000
 
 
 def apply_win11_effects(hwnd: int) -> None:
@@ -128,13 +129,11 @@ class FetchWorker(QThread):
     failed = pyqtSignal(str)
 
     def run(self) -> None:
-        try:
-            data = agy_usage.fetch_live_usage()
-            agy_usage.save_cache(data)
-            agy_usage.check_and_notify(data)
+        data, stale, err = agy_usage.fetch_and_update_cache(force=True)
+        if err is None and data is not None:
             self.finished_data.emit(data)
-        except Exception as exc:
-            self.failed.emit(str(exc))
+        else:
+            self.failed.emit(err or "Unable to fetch quota")
 
 
 class GradientBar(QWidget):
@@ -326,10 +325,15 @@ class AgyUsagePopup(QWidget):
         self._ready_to_blur_close = False
         self._last_hide_ts = 0.0
         self._win11_applied = False
+        self._last_cache_mtime_ns = 0
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(TICK_INTERVAL_MS)
         self._tick_timer.timeout.connect(self._render_dynamic_labels)
+
+        self._cache_poll_timer = QTimer(self)
+        self._cache_poll_timer.setInterval(CACHE_POLL_INTERVAL_MS)
+        self._cache_poll_timer.timeout.connect(self._poll_cache_file)
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -580,11 +584,34 @@ class AgyUsagePopup(QWidget):
             elif b"TOGGLE" in msg:
                 self.toggle_popup()
 
+    def _get_cache_mtime_ns(self) -> int:
+        try:
+            return agy_usage.CACHE_FILE.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def _poll_cache_file(self) -> None:
+        if not self.isVisible():
+            return
+        mtime_ns = self._get_cache_mtime_ns()
+        if mtime_ns and mtime_ns != self._last_cache_mtime_ns:
+            cached = agy_usage.load_cache()
+            if cached:
+                self._last_cache_mtime_ns = mtime_ns
+                self._apply_data(cached)
+
     def _cache_needs_refresh(self, cached: dict | None) -> bool:
         if not cached or not agy_usage.CACHE_FILE.is_file():
             return True
-        age = time.time() - agy_usage.CACHE_FILE.stat().st_mtime
-        return age > AUTO_REFRESH_MAX_AGE_SECS
+        if cached.get("stale"):
+            return True
+        updated_ts = float(cached.get("updated_ts") or 0.0)
+        if updated_ts <= 0.0:
+            try:
+                updated_ts = agy_usage.CACHE_FILE.stat().st_mtime
+            except OSError:
+                return True
+        return (time.time() - updated_ts) > AUTO_REFRESH_MAX_AGE_SECS
 
     def open_popup(self) -> None:
         self._ready_to_blur_close = False
@@ -592,6 +619,7 @@ class AgyUsagePopup(QWidget):
         cached = agy_usage.load_cache()
         if cached:
             self._apply_data(cached)
+        self._last_cache_mtime_ns = self._get_cache_mtime_ns()
 
         self.position_near_cursor()
         self.show()
@@ -602,6 +630,7 @@ class AgyUsagePopup(QWidget):
         if not focused:
             QTimer.singleShot(50, self._retry_foreground)
         self._tick_timer.start()
+        self._cache_poll_timer.start()
 
         if self._cache_needs_refresh(cached):
             self._refresh_live()
@@ -618,6 +647,7 @@ class AgyUsagePopup(QWidget):
         self._ready_to_blur_close = False
         self._last_hide_ts = time.monotonic()
         self._tick_timer.stop()
+        self._cache_poll_timer.stop()
         self.hide()
 
     def toggle_popup(self) -> None:
@@ -681,6 +711,7 @@ class AgyUsagePopup(QWidget):
 
     def _cleanup_before_quit(self) -> None:
         self._tick_timer.stop()
+        self._cache_poll_timer.stop()
         if self._server is not None:
             self._server.close()
         if self._worker is not None and self._worker.isRunning():
@@ -688,10 +719,12 @@ class AgyUsagePopup(QWidget):
 
     def _on_fetch_ok(self, data: dict) -> None:
         self.refresh_btn.setEnabled(True)
+        self._last_cache_mtime_ns = self._get_cache_mtime_ns()
         self._apply_data(data)
 
     def _on_fetch_err(self, err: str) -> None:
         self.refresh_btn.setEnabled(True)
+        self._last_cache_mtime_ns = self._get_cache_mtime_ns()
         cached = agy_usage.load_cache()
         if cached:
             self._apply_data(cached)

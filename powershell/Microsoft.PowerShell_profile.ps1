@@ -1,4 +1,4 @@
-﻿# 1. Moderne Befehle mit eza (nur wenn installiert)
+# 1. Moderne Befehle mit eza (nur wenn installiert)
 if (Get-Command eza -ErrorAction SilentlyContinue) {
     Remove-Item Alias:ls -Force -ErrorAction SilentlyContinue
     function ls { eza --icons --group-directories-first @args }
