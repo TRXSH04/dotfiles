@@ -27,6 +27,9 @@ function Get-LegacyBackupTarget {
     if ($rel -eq 'taskbar\UserPinnedTaskBar') {
         return (Join-Path $AppData 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar')
     }
+    if ($rel -like 'antigravity\plugins\*') {
+        return (Join-Path $UserProfile ('.gemini\config\' + $rel.Substring(12)))
+    }
     return $null
 }
 

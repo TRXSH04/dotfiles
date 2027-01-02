@@ -1,4 +1,4 @@
-# 1. Moderne Befehle mit eza (nur wenn installiert)
+﻿# 1. Moderne Befehle mit eza (nur wenn installiert)
 if (Get-Command eza -ErrorAction SilentlyContinue) {
     Remove-Item Alias:ls -Force -ErrorAction SilentlyContinue
     function ls { eza --icons --group-directories-first @args }
@@ -22,19 +22,19 @@ if (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue) {
 # 3. Dynamisches Farbschema & UI für fzf (lädt ~/.config/dotfiles-theme.json falls vorhanden)
 function Update-FzfThemeOpts {
     $c = @{
-        fg      = '#c0caf5'
+        fg      = '#F2F5FA'
         bg      = '-1'
-        hl      = '#ff9e64'
-        fgPlus  = '#c0caf5'
-        bgPlus  = '#292e42'
-        hlPlus  = '#2ac3de'
-        info    = '#7aa2f7'
-        prompt  = '#7dcfff'
-        pointer = '#7dcfff'
-        marker  = '#9ece6a'
-        spinner = '#9ece6a'
-        header  = '#9aa5ce'
-        border  = '#565f89'
+        hl      = '#EED088'
+        fgPlus  = '#FFFFFF'
+        bgPlus  = '#131B2B'
+        hlPlus  = '#9EC6FF'
+        info    = '#9EC2FA'
+        prompt  = '#9EC6FF'
+        pointer = '#9EC6FF'
+        marker  = '#7CE2BA'
+        spinner = '#7CE2BA'
+        header  = '#8D9BB5'
+        border  = '#5E82B4'
     }
     $themeState = Join-Path $HOME '.config\dotfiles-theme.json'
     if (Test-Path -LiteralPath $themeState) {

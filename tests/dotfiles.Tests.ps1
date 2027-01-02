@@ -50,7 +50,8 @@ Describe 'Placeholder & Path Templating' {
 Describe 'Theme Palettes Schema' {
     It 'validates all themes/*.json files have required keys' {
         $files = @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'themes') -Filter '*.json')
-        $files.Count | Should -BeGreaterOrEqual 4
+        $files.Count | Should -BeGreaterOrEqual 5
+        (Join-Path $script:RepoRoot 'themes\liquid-glass.json') | Should -Exist
         foreach ($f in $files) {
             $obj = (Read-Utf8Text -Path $f.FullName) | ConvertFrom-Json
             $obj.name | Should -Not -BeNullOrEmpty
@@ -91,6 +92,57 @@ Describe 'Backup and Rollback Round-Trip' {
             $script:UserProfile = $oldProfile
             if (Test-Path -LiteralPath $tmpRoot) {
                 Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
+Describe 'Antigravity Theme Plugins' {
+    It 'discovers valid theme plugins with contained assets within size caps' {
+        $pluginsRoot = Join-Path $script:RepoRoot 'antigravity\plugins'
+        $pluginDirs = @(Get-AntigravityThemePluginDirs -RootDir $pluginsRoot)
+        $pluginDirs.Count | Should -BeGreaterOrEqual 1
+        ($pluginDirs | ForEach-Object { $_.Name }) | Should -Contain 'liquid-glass'
+
+        foreach ($pDir in $pluginDirs) {
+            $manifestPath = Join-Path $pDir.FullName 'plugin.json'
+            $manifestPath | Should -Exist
+            $manifest = (Read-Utf8Text -Path $manifestPath) | ConvertFrom-Json
+            $manifest.name | Should -Not -BeNullOrEmpty
+
+            $pluginRootFull = [System.IO.Path]::GetFullPath($pDir.FullName).TrimEnd('\') + '\'
+            $themeFiles = @(Get-ChildItem -LiteralPath (Join-Path $pDir.FullName 'themes') -File -Filter '*.json')
+            $themeFiles.Count | Should -BeGreaterOrEqual 1
+
+            foreach ($tf in $themeFiles) {
+                $tObj = (Read-Utf8Text -Path $tf.FullName) | ConvertFrom-Json
+                $tObj.id | Should -Not -BeNullOrEmpty
+                $tObj.label | Should -Not -BeNullOrEmpty
+                $tObj.mode | Should -Match '^(dark|light)$'
+                $tObj.seeds.background | Should -Match '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+                $tObj.seeds.foreground | Should -Match '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+                $tObj.seeds.primary | Should -Match '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+
+                if ($null -ne $tObj.wallpapers) {
+                    foreach ($surface in @('home', 'chat', 'chatColumn')) {
+                        if ($tObj.wallpapers.PSObject.Properties[$surface] -and $null -ne $tObj.wallpapers.$surface) {
+                            $srcRel = [string]$tObj.wallpapers.$surface.src
+                            $srcRel | Should -Not -BeNullOrEmpty
+                            $srcRel | Should -Not -Match '(^|[\\/])\.\.([\\/]|$)'
+                            $srcRel | Should -Not -Match '^[a-zA-Z]:'
+                            $resolved = [System.IO.Path]::GetFullPath((Join-Path $pDir.FullName ($srcRel.Replace('/', '\'))))
+                            $resolved.StartsWith($pluginRootFull, [System.StringComparison]::OrdinalIgnoreCase) | Should -Be $true
+                            $resolved | Should -Exist
+                            $item = Get-Item -LiteralPath $resolved
+                            if ($item.Extension.ToLowerInvariant() -eq '.svg') {
+                                $item.Length | Should -BeLessOrEqual 524288
+                                $null = [xml](Read-Utf8Text -Path $resolved)
+                            } else {
+                                $item.Length | Should -BeLessOrEqual 4194304
+                            }
+                        }
+                    }
+                }
             }
         }
     }

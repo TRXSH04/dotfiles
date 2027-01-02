@@ -89,6 +89,30 @@ function Invoke-DotfilesDiff {
         & $addPair 'zen/user.js' 'zen\user.js' (Join-Path $zenProf 'user.js') 'zen_userjs'
         & $addPair 'zen/customKeys.json' 'zen\customKeys.json' (Join-Path $zenProf 'customKeys.json') 'raw'
     }
+    $agyPlugins = @(Get-AntigravityThemePluginDirs -RootDir (Join-Path $RepoRoot 'antigravity\plugins'))
+    foreach ($pDir in $agyPlugins) {
+        $pDst = Join-Path $UserProfile ('.gemini\config\plugins\' + $pDir.Name)
+        $pManifest = Join-Path $pDir.FullName 'plugin.json'
+        if (Test-Path -LiteralPath $pManifest) {
+            & $addPair ('agy/' + $pDir.Name + '/plugin.json') ('antigravity\plugins\' + $pDir.Name + '\plugin.json') (Join-Path $pDst 'plugin.json') 'raw'
+        }
+        $pThemes = Join-Path $pDir.FullName 'themes'
+        if (Test-Path -LiteralPath $pThemes) {
+            foreach ($tf in @(Get-ChildItem -LiteralPath $pThemes -File -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name)) {
+                & $addPair ('agy/' + $pDir.Name + '/themes/' + $tf.Name) ('antigravity\plugins\' + $pDir.Name + '\themes\' + $tf.Name) (Join-Path $pDst ('themes\' + $tf.Name)) 'raw'
+            }
+        }
+        $pAssets = Join-Path $pDir.FullName 'assets'
+        if (Test-Path -LiteralPath $pAssets) {
+            $assetPrefix = $pAssets.TrimEnd('\') + '\'
+            foreach ($af in @(Get-ChildItem -LiteralPath $pAssets -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName)) {
+                $relAsset = $af.FullName.Substring($assetPrefix.Length)
+                $relSlash = $relAsset.Replace('\', '/')
+                $mode = if ($af.Extension.ToLowerInvariant() -eq '.svg') { 'raw' } else { 'binary_hash' }
+                & $addPair ('agy/' + $pDir.Name + '/assets/' + $relSlash) ('antigravity\plugins\' + $pDir.Name + '\assets\' + $relAsset) (Join-Path $pDst ('assets\' + $relAsset)) $mode
+            }
+        }
+    }
 
     $synced = 0
     $drifted = 0
@@ -104,13 +128,27 @@ function Invoke-DotfilesDiff {
     foreach ($item in $pairs) {
         if (-not (Test-Path -LiteralPath $item.DstPath)) {
             $missing++
-            Write-Host ("  [MISS]  {0,-22} not deployed" -f $item.Name) -ForegroundColor DarkGray
+            Write-Host ("  [MISS]  {0,-44} not deployed" -f $item.Name) -ForegroundColor DarkGray
             continue
         }
 
         if ($item.Mode -eq 'skip_if_diff_keys') {
             $synced++
-            Write-Host ("  [SYNC]  {0,-22} present (runtime keys ignored)" -f $item.Name) -ForegroundColor DarkGreen
+            Write-Host ("  [SYNC]  {0,-44} present (runtime keys ignored)" -f $item.Name) -ForegroundColor DarkGreen
+            continue
+        }
+
+        if ($item.Mode -eq 'binary_hash') {
+            $srcHash = (Get-FileHash -LiteralPath $item.SrcPath -Algorithm SHA256).Hash
+            $dstHash = (Get-FileHash -LiteralPath $item.DstPath -Algorithm SHA256).Hash
+            if ($srcHash -eq $dstHash) {
+                $synced++
+                Write-Host ("  [SYNC]  {0,-44} in sync" -f $item.Name) -ForegroundColor Green
+            } else {
+                $drifted++
+                [void]$driftedNames.Add($item.Name)
+                Write-Host ("  [DRIFT] {0,-44} binary changed" -f $item.Name) -ForegroundColor Yellow
+            }
             continue
         }
 
@@ -127,12 +165,12 @@ function Invoke-DotfilesDiff {
         $actNorm = Normalize-DiffText -Text $actual
         if ($expNorm -eq $actNorm) {
             $synced++
-            Write-Host ("  [SYNC]  {0,-22} in sync" -f $item.Name) -ForegroundColor Green
+            Write-Host ("  [SYNC]  {0,-44} in sync" -f $item.Name) -ForegroundColor Green
         } else {
             $drifted++
             [void]$driftedNames.Add($item.Name)
             $delta = Get-LineDeltaSummary -Expected $expNorm -Actual $actNorm
-            Write-Host ("  [DRIFT] {0,-22} {1}" -f $item.Name, $delta) -ForegroundColor Yellow
+            Write-Host ("  [DRIFT] {0,-44} {1}" -f $item.Name, $delta) -ForegroundColor Yellow
             if ($ShowLines) {
                 $dLines = @(Compare-Object -ReferenceObject ($expNorm -split "`n") -DifferenceObject ($actNorm -split "`n") | Select-Object -First 8)
                 foreach ($dl in $dLines) {

@@ -60,7 +60,7 @@ window_effects:
     # ** Exclusive to Windows 11 due to API limitations.
     border:
       enabled: true
-      color: '#4c6a92' # original: '#8dbcff'
+      color: '#5E82B4' # original: '#8dbcff'
 
     # Remove the title bar from the window's frame. Note that this can
     # cause rendering issues for some applications.
@@ -85,7 +85,7 @@ window_effects:
   other_windows:
     border:
       enabled: true
-      color: '#1f2022' # original: '#a1a1a1' (sehr dezent dunkelgrau)
+      color: '#131B2B' # original: '#a1a1a1' (sehr dezent dunkelgrau)
     hide_title_bar:
       enabled: false
     corner_style:

@@ -334,7 +334,19 @@ function Invoke-DotfilesDoctor {
     }
 
     if (Test-AntigravityInstalled) {
-        & $record 'OK' 'Antigravity' 'installed' ''
+        $repoPlugins = @(Get-AntigravityThemePluginDirs -RootDir (Join-Path $RepoRoot 'antigravity\plugins'))
+        if ($repoPlugins.Count -gt 0) {
+            $missingPlugins = @($repoPlugins | Where-Object {
+                -not (Test-Path -LiteralPath (Join-Path $UserProfile ('.gemini\config\plugins\' + $_.Name + '\plugin.json')))
+            } | ForEach-Object { $_.Name })
+            if ($missingPlugins.Count -eq 0) {
+                & $record 'OK' 'Antigravity' ('installed, theme plugin(s): ' + (($repoPlugins | ForEach-Object { $_.Name }) -join ', ')) ''
+            } else {
+                & $record 'WARN' 'Antigravity' ('installed, missing theme plugin(s): ' + ($missingPlugins -join ', ')) 'Run: .\install.ps1 -Only antigravity -SkipApps'
+            }
+        } else {
+            & $record 'OK' 'Antigravity' 'installed' ''
+        }
     } else {
         & $record 'OPT' 'Antigravity' 'not installed (optional)' ''
     }

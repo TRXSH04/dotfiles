@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+  <defs>
+    <!-- Soft top-of-column glacial moonlight crown (stretch-safe, zero vertical borders) -->
+    <radialGradient id="column-crown" cx="50%" cy="0%" r="52%">
+      <stop offset="0%" stop-color="#D2E4FF" stop-opacity="0.10"/>
+      <stop offset="48%" stop-color="#B8D4FF" stop-opacity="0.038"/>
+      <stop offset="100%" stop-color="#050609" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Single razor-thin horizontal top specular hairline -->
+    <linearGradient id="top-specular" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="20%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="80%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <style>
+      .crown-breathe {
+        animation: crownBreathe 12s ease-in-out infinite;
+      }
+      @keyframes crownBreathe {
+        0%, 100% { opacity: 0.72; }
+        50% { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .crown-breathe {
+          animation: none;
+          opacity: 0.86;
+        }
+      }
+    </style>
+  </defs>
+
+  <!-- Transparent outer canvas with subtle top-of-column frost crown -->
+  <rect class="crown-breathe" x="0" y="0" width="1000" height="240" fill="url(#column-crown)"/>
+
+  <!-- Single top specular hairline (non-scaling stroke) -->
+  <line x1="120" y1="1" x2="880" y2="1" stroke="url(#top-specular)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+</svg>

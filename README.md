@@ -43,22 +43,22 @@ The interactive chooser shows `[installed]` / `[new]` status and supports 4 quic
 - **Wallpapers** — `wallpapers/` (42 compressed JPEGs, ~14.3 MB total, max 2560px)
 
 ### Terminal & Shell
-- **PowerShell 7 + Oh My Posh** — `powershell/` (guarded profile, `tokyonight_storm.omp.json`, `eza`, `zoxide`, `fd`, `bat`, `fzf` + `PSFzf`, theme/wallpaper helpers)
-- **Windows Terminal** — `windows-terminal/settings.json` (`TokyoNightStorm`, acrylic, JetBrainsMono Nerd Font, dynamic `{{PWSH_PATH}}`)
+- **PowerShell 7 + Oh My Posh** — `powershell/` (guarded profile, Liquid Glass prompt palette in `tokyonight_storm.omp.json`, `eza`, `zoxide`, `fd`, `bat`, `fzf` + `PSFzf`, theme/wallpaper helpers)
+- **Windows Terminal** — `windows-terminal/settings.json` (`LiquidGlass` default + `TokyoNightStorm`, acrylic, JetBrainsMono Nerd Font, dynamic `{{PWSH_PATH}}`)
 - **Fastfetch** — `fastfetch/` (transparent Sixel Pond butterfly + narrow side-by-side variant + Braille fallback)
 - **btop** — `btop/btop.conf` (auto-installs `btop4win-LHM` from GitHub for CPU temps & GPU graphs, transparent, rounded Braille graphs)
 
 ### Optional Extras
 - **Spicetify** — `spicetify/` (`Hazy` theme + Marketplace; website `Spotify.Spotify` `.exe` only)
 - **Zen Browser** — `zen/` (10 Zen Mods including SuperPins, shortcuts & UI prefs — auto-tunes cache by RAM, no pins/history)
-- **Google Antigravity** — `Google.Antigravity` via winget (powers the YASB quota widget)
+- **Google Antigravity** — `Google.Antigravity` via winget + `antigravity/plugins/liquid-glass/` (**Liquid Glass Studio** theme plugin — auto-deployed & tracked)
 - **Argus** — `Ray-lea.Argus` via winget (modern Rust Task Manager)
 - **ZapFast** — latest Windows MSI from `crmne/zapfast` (native Rust WhatsApp client)
 - **Clean Taskbar** — backs up pins & `Taskband.reg`, unpins apps, hides Widgets/Chat/Task View
 - **Windows UI Tweaks** — Dark Mode, file extensions, Snap Assist off, Bing search off (snapshotted for rollback)
 
 ### Themes & Automation
-- **Unified Theme Switcher** — `themes/` (`tokyonight-storm`, `catppuccin-mocha`, `rose-pine`, `gruvbox-dark`) synced across GlazeWM, YASB, Windows Terminal, Oh My Posh & FZF
+- **Unified Theme Switcher** — `themes/` (`liquid-glass` default, `tokyonight-storm`, `catppuccin-mocha`, `rose-pine`, `gruvbox-dark`) synced across GlazeWM, YASB, Windows Terminal, Oh My Posh & FZF
 - **Dynamic Wallpaper Accents** — `yasb/scripts/wall_accent.py` samples your wallpaper and updates GlazeWM focused borders + YASB `--yasb-accent`
 - **Local Overrides** — create gitignored `glazewm/local.yaml`, `yasb/styles.local.css`, or `zen/user.local.js` for machine-specific tweaks
 

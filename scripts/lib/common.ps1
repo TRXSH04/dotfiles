@@ -702,6 +702,68 @@ function Test-AntigravityInstalled {
     )
 }
 
+function Get-AntigravityThemePluginDirs {
+    param([Parameter(Mandatory = $true)][string]$RootDir)
+    if (-not (Test-Path -LiteralPath $RootDir)) { return @() }
+    $result = New-Object System.Collections.Generic.List[object]
+    $dirs = @(Get-ChildItem -LiteralPath $RootDir -Directory -ErrorAction SilentlyContinue | Sort-Object Name)
+    foreach ($d in $dirs) {
+        $manifestPath = Join-Path $d.FullName 'plugin.json'
+        $themesDir = Join-Path $d.FullName 'themes'
+        if ((Test-Path -LiteralPath $manifestPath) -and (Test-Path -LiteralPath $themesDir)) {
+            $themeFiles = @(Get-ChildItem -LiteralPath $themesDir -File -Filter '*.json' -ErrorAction SilentlyContinue)
+            if ($themeFiles.Count -gt 0) {
+                [void]$result.Add($d)
+            }
+        }
+    }
+    return @($result.ToArray())
+}
+
+function Copy-AntigravityThemePlugin {
+    param(
+        [Parameter(Mandatory = $true)][string]$SrcDir,
+        [Parameter(Mandatory = $true)][string]$DstDir
+    )
+    if (Test-Path -LiteralPath $DstDir) {
+        Remove-Item -LiteralPath $DstDir -Recurse -Force
+    }
+    Ensure-Dir -Path $DstDir
+
+    $manifestSrc = Join-Path $SrcDir 'plugin.json'
+    if (Test-Path -LiteralPath $manifestSrc) {
+        Write-Utf8NoBom -Path (Join-Path $DstDir 'plugin.json') -Content (Read-Utf8Text -Path $manifestSrc)
+    }
+
+    $themesSrc = Join-Path $SrcDir 'themes'
+    if (Test-Path -LiteralPath $themesSrc) {
+        $themesDst = Join-Path $DstDir 'themes'
+        Ensure-Dir -Path $themesDst
+        $themeFiles = @(Get-ChildItem -LiteralPath $themesSrc -File -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.bak' } | Sort-Object Name)
+        foreach ($tf in $themeFiles) {
+            Write-Utf8NoBom -Path (Join-Path $themesDst $tf.Name) -Content (Read-Utf8Text -Path $tf.FullName)
+        }
+    }
+
+    $assetsSrc = Join-Path $SrcDir 'assets'
+    if (Test-Path -LiteralPath $assetsSrc) {
+        $assetsDst = Join-Path $DstDir 'assets'
+        Ensure-Dir -Path $assetsDst
+        $assetPrefix = $assetsSrc.TrimEnd('\') + '\'
+        $assetFiles = @(Get-ChildItem -LiteralPath $assetsSrc -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.bak' } | Sort-Object FullName)
+        foreach ($af in $assetFiles) {
+            $rel = $af.FullName.Substring($assetPrefix.Length)
+            $dstFile = Join-Path $assetsDst $rel
+            Ensure-Dir -Path (Split-Path -Path $dstFile -Parent)
+            if ($af.Extension.ToLowerInvariant() -eq '.svg') {
+                Write-Utf8NoBom -Path $dstFile -Content (Read-Utf8Text -Path $af.FullName)
+            } else {
+                Copy-Item -LiteralPath $af.FullName -Destination $dstFile -Force
+            }
+        }
+    }
+}
+
 function Test-ZapFastInstalled {
     return (
         (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\ZapFast\zapfast.exe')) -or

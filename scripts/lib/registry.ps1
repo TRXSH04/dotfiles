@@ -74,7 +74,7 @@ function Get-DotfilesComponents {
             Name           = 'PowerShell 7 + Oh My Posh'
             Category       = 'Terminal & Shell'
             Tag            = ''
-            Summary        = 'Modern PS7 shell with TokyoNight prompt, eza, zoxide, fd, bat & fzf'
+            Summary        = 'Modern PS7 shell with Liquid Glass prompt, eza, zoxide, fd, bat & fzf'
             Downloads      = @('PowerShell 7', 'Oh My Posh', 'eza', 'fzf', 'zoxide', 'fd', 'bat', 'PSFzf (module)', 'JetBrainsMono Nerd Font')
             Configs        = 'Guarded PS7 profile, OMP theme, regenerated .omp.ps1'
             InstalledState = 'new'
@@ -85,7 +85,7 @@ function Get-DotfilesComponents {
             Name           = 'Windows Terminal'
             Category       = 'Terminal & Shell'
             Tag            = ''
-            Summary        = 'TokyoNightStorm colors, acrylic blur & Nerd Font'
+            Summary        = 'Liquid Glass colors, acrylic blur & Nerd Font'
             Downloads      = @('Windows Terminal', 'JetBrainsMono Nerd Font')
             Configs        = 'Windows Terminal settings.json (auto-detects pwsh.exe)'
             InstalledState = 'new'
@@ -140,9 +140,9 @@ function Get-DotfilesComponents {
             Name           = 'Google Antigravity'
             Category       = 'Apps & Extras'
             Tag            = '[optional]'
-            Summary        = 'Installs Antigravity (powers YASB live quota widget)'
+            Summary        = 'Installs Antigravity + custom theme plugins (powers YASB quota widget)'
             Downloads      = @('Google Antigravity')
-            Configs        = 'App install only'
+            Configs        = '~/.gemini/config/plugins/ (Liquid Glass Studio theme plugin)'
             InstalledState = 'new'
             Selected       = $false
         },

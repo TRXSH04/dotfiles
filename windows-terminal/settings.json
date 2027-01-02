@@ -31,7 +31,7 @@
     {
         "defaults":
         {
-            "colorScheme": "TokyoNightStorm",
+            "colorScheme": "LiquidGlass",
             "font":
             {
                 "face": "JetBrainsMono Nerd Font Mono"
@@ -90,6 +90,29 @@
     },
     "schemes":
     [
+        {
+            "background": "#0A0E17",
+            "black": "#131B2B",
+            "blue": "#9EC6FF",
+            "brightBlack": "#8D9BB5",
+            "brightBlue": "#A6CEFF",
+            "brightCyan": "#96C8F8",
+            "brightGreen": "#94E0C4",
+            "brightPurple": "#E4D8FE",
+            "brightRed": "#F28C94",
+            "brightWhite": "#FFFFFF",
+            "brightYellow": "#EED088",
+            "cursorColor": "#FFFFFF",
+            "cyan": "#8AD8DC",
+            "foreground": "#F2F5FA",
+            "green": "#7CE2BA",
+            "name": "LiquidGlass",
+            "purple": "#D6C6FC",
+            "red": "#F28C94",
+            "selectionBackground": "#24344D",
+            "white": "#C4D2E8",
+            "yellow": "#EED088"
+        },
         {
             "background": "#1F2335",
             "black": "#3B4261",

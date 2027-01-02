@@ -1042,15 +1042,45 @@ function Invoke-DotfilesDeploy {
         }
     }
 
-    # 11. Google Antigravity (app install only)
+    # 11. Google Antigravity (app install + theme plugins)
     if ($SelectedKeys -contains 'antigravity') {
         $prevPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
         $deployDone++
         $nextPct = [int][Math]::Round(($deployDone / [double]$deployTotal) * 100)
-        Show-PacmanSweep -Label 'Checking Antigravity' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
-        if (-not $DoInstallApps) {
-            [void]$Summary.Add("[INFO] Google Antigravity is app-only; re-run without -SkipApps to install Google.Antigravity.")
-        } else {
+        Show-PacmanSweep -Label 'Deploying Antigravity' -FromPercent $prevPct -ToPercent $nextPct -Steps 10 -DelayMs 25 -FinishLine:($deployDone -eq $deployTotal)
+        $agyPluginsSrc = Join-Path $RepoRoot 'antigravity\plugins'
+        $themePlugins = @(Get-AntigravityThemePluginDirs -RootDir $agyPluginsSrc)
+        $agyPluginsDst = Join-Path $UserProfile '.gemini\config\plugins'
+        if ($themePlugins.Count -gt 0) {
+            Ensure-Dir -Path $agyPluginsDst
+            $deployedNames = New-Object System.Collections.Generic.List[string]
+            $themeLabels = New-Object System.Collections.Generic.List[string]
+            foreach ($pDir in $themePlugins) {
+                $dstPluginDir = Join-Path $agyPluginsDst $pDir.Name
+                Backup-Path -TargetPath $dstPluginDir -RelativeName ('antigravity\plugins\' + $pDir.Name)
+                Copy-AntigravityThemePlugin -SrcDir $pDir.FullName -DstDir $dstPluginDir
+                [void]$deployedNames.Add($pDir.Name)
+                $pThemesDir = Join-Path $pDir.FullName 'themes'
+                foreach ($tf in @(Get-ChildItem -LiteralPath $pThemesDir -File -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name)) {
+                    try {
+                        $tObj = (Read-Utf8Text -Path $tf.FullName) | ConvertFrom-Json
+                        if (-not [string]::IsNullOrWhiteSpace([string]$tObj.label)) {
+                            [void]$themeLabels.Add([string]$tObj.label)
+                        }
+                    } catch { }
+                }
+            }
+            $nameList = $deployedNames.ToArray() -join ', '
+            Write-Host "  [OK] Google Antigravity theme plugin(s) -> $agyPluginsDst ($nameList)" -ForegroundColor Green
+            [void]$Summary.Add("[OK] Google Antigravity theme plugin(s) deployed to $agyPluginsDst ($nameList)")
+            if ($themeLabels.Count -gt 0) {
+                $labelList = $themeLabels.ToArray() -join ', '
+                Add-NextStep -List $NextSteps -Title 'Apply Antigravity theme' -Detail "Open Antigravity -> Settings > Appearance > Preset and select '$labelList' (or click Apply on the plugin card)." -Optional
+            }
+        } elseif (-not $DoInstallApps) {
+            [void]$Summary.Add("[INFO] Google Antigravity has no repo theme plugins; re-run without -SkipApps to install Google.Antigravity.")
+        }
+        if ($DoInstallApps) {
             Write-Host "  [OK] Google Antigravity -> ready" -ForegroundColor Green
             Add-NextStep -List $NextSteps -Title 'Sign into Google Antigravity' -Detail 'Sign in so the agy CLI works for live quota data in the YASB widget.' -Optional
         }

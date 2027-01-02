@@ -1,0 +1,62 @@
+{
+  "id": "liquid-glass-ice-pixel",
+  "label": "Liquid Glass (Ice Pixel)",
+  "mode": "dark",
+  "seeds": {
+    "background": "#0A0E17",
+    "foreground": "#F2F5FA",
+    "primary": "#9EC6FF",
+    "primaryForeground": "#06080E",
+    "codeForeground": "#D2E3FF",
+    "sidebar": "#0A0E17",
+    "card": "#0E1420",
+    "sidebarStrong": "#06080D",
+    "cardStrong": "#131B2B",
+    "homeGlow": "#9EC6FF28",
+    "border": "#9EC6FF1F",
+    "cardBorder": "#B8D6FF2C",
+    "borderStrong": "#9EC6FF38",
+    "cardBorderStrong": "#B8D6FF4A",
+    "link": "#A6CEFF",
+    "success": "#7CE2BA",
+    "warning": "#EED088",
+    "error": "#F28C94"
+  },
+  "syntax": {
+    "comment": "#8D9BB5",
+    "punctuation": "#9BA8BE",
+    "property": "#C6DDFF",
+    "deleted": "#F28C94",
+    "inserted": "#7CE2BA",
+    "tag": "#9EC2FA",
+    "constant": "#E4D8FE",
+    "number": "#DDD0FC",
+    "string": "#94E0C4",
+    "attrName": "#C4D2E8",
+    "builtin": "#96C8F8",
+    "operator": "#B8C4D8",
+    "variable": "#F0F4FC",
+    "attrValue": "#94E0C4",
+    "keyword": "#9EC2FA",
+    "function": "#FFFFFF",
+    "className": "#D6C6FC",
+    "regex": "#8AD8DC"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/home-pixel.webp",
+      "rendering": "pixelated",
+      "opacity": 0.9
+    },
+    "chat": {
+      "src": "assets/chat-dark.webp",
+      "rendering": "auto",
+      "opacity": 0.92
+    },
+    "chatColumn": {
+      "src": "assets/chat-column-dark.svg",
+      "rendering": "auto",
+      "opacity": 0.85
+    }
+  }
+}

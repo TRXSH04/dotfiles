@@ -34,9 +34,9 @@
     --yasb-icon-fg: rgba(255, 255, 255, 0.9);
     --yasb-tooltip-bg: rgb(18, 19, 20);
     --yasb-tooltip-border: rgb(43, 44, 46);
-    --yasb-accent: #4cc2ff;
-    --yasb-accent-hover: #40ace2;
-    --yasb-accent-fg: #000000;
+    --yasb-accent: #9EC6FF;
+    --yasb-accent-hover: #7EB2FF;
+    --yasb-accent-fg: #06080E;
     
     /* Font Families */
     --icons-font: "Segoe Fluent Icons";

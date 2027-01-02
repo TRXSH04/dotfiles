@@ -4,7 +4,7 @@
 .DESCRIPTION
     Copies and sanitizes GlazeWM, YASB, Flow Launcher, Everything, Windhawk, Spicetify,
     Wallpapers, PowerShell + Oh My Posh, Windows Terminal, Zen Browser
-    (customizations only), Fastfetch, and btop from the current user profile into
+    (customizations only), Fastfetch, btop, and Antigravity theme plugins from the current user profile into
     the repository directory.
     Shares helpers with install.ps1 via scripts/lib/common.ps1.
     Compatible with Windows PowerShell 5.1 and PowerShell 7+.
@@ -731,6 +731,24 @@ if ($null -ne $btopSrc -and (Test-Path -LiteralPath $btopSrc)) {
     Write-Host "  [OK] btop -> btop\btop.conf" -ForegroundColor Green
 } else {
     Write-Warning "btop.conf not found."
+}
+
+# ==============================================================================
+# 13. Google Antigravity Theme Plugins
+# ==============================================================================
+$agyPluginsSrc = Join-Path $UserProfile '.gemini\config\plugins'
+$agyPluginsDst = Join-Path $RepoRoot 'antigravity\plugins'
+$localThemePlugins = @(Get-AntigravityThemePluginDirs -RootDir $agyPluginsSrc)
+if ($localThemePlugins.Count -gt 0) {
+    Ensure-Dir -Path $agyPluginsDst
+    $exportedNames = New-Object System.Collections.Generic.List[string]
+    foreach ($pDir in $localThemePlugins) {
+        Copy-AntigravityThemePlugin -SrcDir $pDir.FullName -DstDir (Join-Path $agyPluginsDst $pDir.Name)
+        [void]$exportedNames.Add($pDir.Name)
+    }
+    Write-Host "  [OK] Antigravity theme plugins ($($localThemePlugins.Count): $($exportedNames.ToArray() -join ', ')) -> antigravity\plugins\" -ForegroundColor Green
+} else {
+    Write-Host "  [SKIP] No local Antigravity theme plugins found in $agyPluginsSrc" -ForegroundColor DarkGray
 }
 
 Write-Host "Export complete." -ForegroundColor Cyan
