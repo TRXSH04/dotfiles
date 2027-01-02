@@ -36,7 +36,7 @@ The interactive chooser shows `[installed]` / `[new]` status and supports 4 quic
 
 ### Desktop & Launcher
 - **GlazeWM** — `glazewm/config.yaml` (+ GlazeTiler, login auto-start, centered utility floats, workspace auto-routing, Focus Mode, Keybinds HUD, live reload)
-- **YASB** — `yasb/` (bar, styles, Media now-playing pill, Antigravity quota widget, Keybinds HUD, Wallpaper Accent sync, Focus Mode, Python/`PyQt6`)
+- **YASB** — `yasb/` (bar, styles, Antigravity quota widget, Keybinds HUD, Wallpaper Accent sync, Focus Mode, Python/`PyQt6`)
 - **Flow Launcher** — `flow-launcher/` (settings, `tb.xaml` theme, login auto-start, Plugins Manager enabled, 5 plugins auto-installed)
 - **Everything** — `everything/Everything.ini` (wired to Flow Launcher Path & Content search; Index stays on Windows Index)
 - **Windhawk** — `windhawk/mods.json` (9 precompiled mods + HKLM settings, auto-installed & reused)

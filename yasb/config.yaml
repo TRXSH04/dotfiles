@@ -48,7 +48,6 @@ bars:
     widgets:
       left:
         - glazewm_workspaces
-        - media
       center:
         - taskbar
       right:
@@ -167,54 +166,6 @@ widgets:
     type: "glazewm.workspaces.GlazewmWorkspacesWidget"
     options:
       hide_if_offline: true
-      app_icons:
-        enabled_populated: true
-        enabled_active: true
-        size: 14
-        max_icons: 3
-        hide_label: false
-        hide_duplicates: true
-
-  # --- Media Now-Playing Widget ---
-  media:
-    type: "yasb.media.MediaWidget"
-    options:
-      label: "{title}{s}{artist}"
-      label_alt: "{title}"
-      separator: " - "
-      hide_empty: true
-      max_field_size:
-        label: 26
-        label_alt: 18
-      show_thumbnail: true
-      controls_only: false
-      controls_left: true
-      controls_hide: false
-      thumbnail_alpha: 180
-      thumbnail_padding: 6
-      thumbnail_corner_radius: 4
-      icons:
-        prev_track: "\uE892"
-        next_track: "\uE893"
-        play: "\uE768"
-        pause: "\uE769"
-      media_menu:
-        blur: true
-        round_corners: true
-        round_corners_type: "normal"
-        border_color: "system"
-        alignment: "left"
-        direction: "down"
-        offset_top: 6
-        offset_left: 0
-        thumbnail_corner_radius: 8
-        thumbnail_size: 100
-        show_source: true
-        show_volume_slider: true
-      callbacks:
-        on_left: "toggle_media_menu"
-        on_middle: "play_pause"
-        on_right: "toggle_label"
 
   # --- Clock & Calendar Widget ---
   clock:
