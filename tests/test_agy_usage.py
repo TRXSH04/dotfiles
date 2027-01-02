@@ -179,7 +179,12 @@ class StorageAndTokenCacheTest(unittest.TestCase):
             ]
             transcript.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-            with mock.patch.object(Path, "home", return_value=home), mock.patch.object(
+            brain_roots = (
+                home / ".gemini" / "antigravity" / "brain",
+                home / ".gemini" / "antigravity-cli" / "brain",
+                home / ".gemini" / "antigravity-ide" / "brain",
+            )
+            with mock.patch.object(agy_usage, "BRAIN_ROOTS", brain_roots), mock.patch.object(
                 agy_usage, "TOKEN_CACHE_FILE", cache_file
             ):
                 # 1. Initial scan
